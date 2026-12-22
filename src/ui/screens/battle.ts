@@ -110,6 +110,21 @@ export function battleScreen(app: App): Screen {
 
   const unit = (id?: string) => (id ? b.units.find((u) => u.id === id) : undefined);
   const busy = () => anim !== null || queue.length > 0 || b.phase !== "ally";
+  const westExit = b.extract.every((v, i) => !v || i % b.w === 0);
+  const nearestExit = (u: { x: number; y: number }) => {
+    let best = { x: 0, y: u.y };
+    let d = Infinity;
+    b.extract.forEach((v, i) => {
+      const x = i % b.w;
+      const y = Math.floor(i / b.w);
+      const dd = Math.abs(x - u.x) + Math.abs(y - u.y);
+      if (v && dd < d) {
+        d = dd;
+        best = { x, y };
+      }
+    });
+    return best;
+  };
   const activeAllies = () => b.units.filter((u) => u.side === "ally" && u.state === "active");
   const pilotName = (u: Unit) => (u.pilotId ? (b.pilots[u.pilotId]?.name ?? "") : "");
 
@@ -655,7 +670,11 @@ export function battleScreen(app: App): Screen {
           seal(sp?.mark ?? "人"),
           h("div", null, h("h3", null, `${pl?.name ?? u.name}（徒歩）`), h("small", null, "殻を失った乗り手")),
         ),
-        h("p", { class: "note" }, "歩みは2。西の端で離脱できる。僚機が隣にいれば背負える。潮に呑まれれば戻らない。"),
+        h(
+          "p",
+          { class: "note" },
+          `歩みは2。${westExit ? "西の端" : "朱の破線の升"}で離脱できる。僚機が隣にいれば背負える。潮に呑まれれば戻らない。`,
+        ),
         h("div", { class: "stats" }, h("span", null, `行動 ${"●".repeat(u.ap)}${"○".repeat(2 - u.ap)}`)),
       );
     return h(
@@ -832,10 +851,12 @@ export function battleScreen(app: App): Screen {
           id: "t-extract",
           text: ex
             ? `［離脱${app.key("extract")}］で母脚へ戻る`
-            : app.narrow
-              ? "盤の下の端、朱の破線の升まで下がる"
-              : "西の端、朱の破線の升まで下がる",
-          tile: ex ? carrying : { x: 0, y: carrying.y },
+            : !westExit
+              ? "朱の破線の升まで行けば離脱できる"
+              : app.narrow
+                ? "盤の下の端、朱の破線の升まで下がる"
+                : "西の端、朱の破線の升まで下がる",
+          tile: ex ? carrying : westExit ? { x: 0, y: carrying.y } : nearestExit(carrying),
         };
       }
       if (sel.ap > 0 && attackables(sel).length) return { id: "t-attack", text: "赤い括弧の敵を押すと、狙う部位を選べる" };

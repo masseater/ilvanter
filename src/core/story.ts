@@ -45,6 +45,9 @@ export type Effect = {
   scrapHeaviest?: boolean;
   dropHeaviest?: boolean;
   xp?: { pilot: string; n: number };
+  relic?: string;
+  sellSpares?: number;
+  heal?: boolean;
 };
 
 export type Step =
@@ -157,6 +160,18 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
   if (e.xp) {
     const p = c.pilots[e.xp.pilot];
     if (p) p.xp += e.xp.n;
+  }
+  if (e.relic && !c.relics.includes(e.relic)) c.relics.push(e.relic);
+  if (e.heal) {
+    const hurt = Object.values(c.pilots).filter((p) => p.alive && p.injury > 0);
+    for (const p of hurt) p.injury = 0;
+    if (hurt.length) notes.push(`${hurt.map((p) => p.name).join("、")}の傷が癒えた`);
+  }
+  if (e.sellSpares) {
+    const spares = spareParts(c);
+    for (const sp of spares) jettison(c, { uid: sp.uid });
+    c.res.provisions += spares.length * e.sellSpares;
+    if (spares.length) notes.push(`予備の部位${spares.length}つを糧${spares.length * e.sellSpares}に換えた`);
   }
   if (e.journal) c.journal.push({ day: c.day, text: e.journal });
   return notes;

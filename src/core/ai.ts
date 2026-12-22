@@ -177,6 +177,23 @@ function choosePickup(b: Battle, u: Unit, items: Cargo[], loot: number): number[
   return out;
 }
 
+const exitTiles = new WeakMap<Battle, { west: boolean; tiles: Tile[] }>();
+export function exitDist(b: Battle, x: number, y: number): number {
+  let e = exitTiles.get(b);
+  if (!e) {
+    const tiles: Tile[] = [];
+    b.extract.forEach((v, i) => {
+      if (v) tiles.push({ x: i % b.w, y: Math.floor(i / b.w) });
+    });
+    e = { west: tiles.every((t) => t.x === 0), tiles };
+    exitTiles.set(b, e);
+  }
+  if (e.west) return x;
+  let d = Infinity;
+  for (const t of e.tiles) d = Math.min(d, manh(x, y, t.x, t.y));
+  return d;
+}
+
 function stepToward(b: Battle, u: Unit, goal: (x: number, y: number) => number, avoid: (x: number, y: number) => number): Command | null {
   const reach = reachable(b, u);
   let best: Tile | null = null;
@@ -203,7 +220,7 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
     return stepToward(
       b,
       u,
-      (x) => x * 10,
+      (x, y) => exitDist(b, x, y) * 10,
       (x, y) => (x >= forecasts[0]![y]! ? 500 : 0),
     );
   }
@@ -219,7 +236,7 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
   }
   const lowCore = (u.parts.core?.hp ?? 0) <= part(u.parts.core!.def).armor * (u.pilotId && b.pilots[u.pilotId]?.avatar ? 0.5 : 0.35);
   const mp = moveRange(b, u);
-  const turnsOut = Math.ceil(u.x / Math.max(1, mp));
+  const turnsOut = Math.ceil(exitDist(b, u.x, u.y) / Math.max(1, mp));
   const margin = tideMargin(b, u.x, u.y, forecasts) - turnsOut;
   const enemies = active(b, "enemy");
   const hasPeople = u.cargo.some((c) => c.kind === "pilot" || c.kind === "person" || c.kind === "relic");
@@ -276,7 +293,7 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
       if (tm === 0) s -= 500;
       else if (tm === 1) s -= 40;
       if (retreat) {
-        s -= x * 6;
+        s -= exitDist(b, x, y) * 6;
         if (b.extract[k]) s += 30;
       } else {
         const room = capacity(b, u) - load(u);
@@ -301,7 +318,7 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
             if (atk) s += atk.ev * 3;
           }
         } else {
-          s -= x * 2;
+          s -= exitDist(b, x, y) * 2;
         }
         s -= Math.max(0, x - (forecasts[2]![y]! - 2)) * 6;
       }

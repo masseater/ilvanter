@@ -437,7 +437,7 @@ export class BattleView {
         chars.forEach((ch, i) => g.fillText(ch, lx, y + dir * (20 + (dir > 0 ? i : chars.length - 1 - i) * 13)));
       };
       label("東", "潮が来る", this.oy + ts * 0.5, 1);
-      label("西", "母脚へ", this.oy + (b.w - 0.5) * ts, -1);
+      if (b.extract.every((v, i) => !v || i % b.w === 0)) label("西", "母脚へ", this.oy + (b.w - 0.5) * ts, -1);
       if (this.panMax > 0) {
         const vh = this.avail;
         const th = Math.max(24, (vh * vh) / (vh + this.panMax));

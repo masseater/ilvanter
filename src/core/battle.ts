@@ -40,6 +40,15 @@ export type Command =
   | { t: "carry"; unit: string; target: string }
   | { t: "endTurn" };
 
+export const RELIC_NAME: Record<string, string> = {
+  heart: "殻の心臓",
+  letter: "エダの手紙",
+  chart: "峠の見取り図",
+  sleepers: "眠る人々",
+  joint: "母脚の替えの関節",
+  seeds: "種の箱",
+};
+
 export function cargoWeight(c: Cargo): number {
   switch (c.kind) {
     case "part":
@@ -47,7 +56,7 @@ export function cargoWeight(c: Cargo): number {
     case "supply":
       return Math.ceil(c.amount / 3);
     case "relic":
-      return c.id === "heart" ? 6 : 1;
+      return c.id === "heart" ? 6 : c.id === "joint" ? 5 : 1;
     case "person":
     case "pilot":
       return 2;
@@ -61,7 +70,7 @@ export function cargoLabel(c: Cargo, pilots?: Record<string, Pilot>): string {
     case "supply":
       return `${c.what === "provisions" ? "糧" : "資材"}×${c.amount}`;
     case "relic":
-      return c.id === "heart" ? "殻の心臓" : c.id === "letter" ? "エダの手紙" : "遺物";
+      return RELIC_NAME[c.id] ?? "遺物";
     case "person":
       return c.name;
     case "pilot":
@@ -264,6 +273,13 @@ export function targetableSlots(t: Unit): Slot[] {
 function log(b: Battle, text: string, tone?: "hit" | "miss" | "warn" | "info" | "stone") {
   b.log.push({ turn: b.turn, text, tone });
   if (b.log.length > 200) b.log.splice(0, b.log.length - 200);
+}
+
+export function pressTide(b: Battle, cols: number) {
+  if (cols <= 0) return;
+  b.tide.start -= cols;
+  b.tide.front = b.tide.front.map((f) => f - cols);
+  log(b, `母脚の背後まで潮が来ている。この戦場の潮も${cols}升近い。`, "warn");
 }
 
 export function snapshot(b: Battle) {

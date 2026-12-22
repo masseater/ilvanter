@@ -16,6 +16,7 @@ export const PILOTS: Record<string, Pilot> = {
   mio: { id: "mio", name: "ミオ", aim: 10, traits: ["swift"], xp: 0, rank: 1, injury: 0, alive: true },
   tou: { id: "tou", name: "トウ", aim: -5, traits: ["mender"], xp: 0, rank: 1, injury: 0, alive: true },
   sou: { id: "sou", name: "ソウ", aim: 0, traits: ["sturdy"], xp: 0, rank: 1, injury: 0, alive: true },
+  kunugi: { id: "kunugi", name: "クヌギ", aim: 5, traits: ["steady"], xp: 0, rank: 2, injury: 0, alive: true },
 };
 
 export const RANK_TRAITS: PilotTrait[][] = [
@@ -50,5 +51,12 @@ export const SPEAKERS: Record<string, { name: string; mark: string }> = {
   eda: { name: "エダ", mark: "枝" },
   elder: { name: "ニレの長", mark: "楡" },
   juu: { name: "ジュウ", mark: "拾" },
+  kunugi: { name: "クヌギ", mark: "椚" },
+  matsu: { name: "宿場のマツ", mark: "松" },
+  kaya: { name: "堰守のカヤ", mark: "萱" },
+  oto: { name: "潮見のオト", mark: "音" },
+  isa: { name: "塩守のイサ", mark: "塩" },
+  sui: { name: "寺守のスイ", mark: "翠" },
+  gen: { name: "坑夫のゲン", mark: "玄" },
   voice: { name: "", mark: "" },
 };
