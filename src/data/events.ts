@@ -8,7 +8,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_fever",
     bg: "camp",
-    when: { day: 2 },
+    when: { all: [{ day: 2 }, { not: { flag: "lost_nana" } }] },
     weight: 3,
     steps: [
       { s: N, t: "夜、甲板の幕の中で、子どもが咳をしている。" },
@@ -41,11 +41,11 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_stash",
     bg: "camp",
-    when: { all: [{ alive: "haru" }, { visited: "quarry" }] },
+    when: { all: [{ alive: "haru" }, { flag: "escaped_quarry" }] },
     weight: 4,
     steps: [
       { s: "jin", t: "ハル。ツグミの背嚢の底に、何を隠してる。" },
-      { s: "haru", t: "……谷で拾った長銃の腕。壊れてるけど、継げばまだ撃てるよ。" },
+      { s: "haru", t: "……遺構の瓦礫に埋まってた長銃の腕。皆が荷を運んでる間に、こっそり掘り出したの。壊れてるけど、継げばまだ撃てるよ。" },
       { s: "jin", t: "腕一本で潮が寄るかは知らん。だが重さは重さだ。" },
       {
         choice: [
@@ -216,7 +216,11 @@ export const EVENTS: DeckEvent[] = [
     when: { flag: "saved_roku" },
     weight: 5,
     steps: [
-      { s: "roku", t: "先導。前哨では工具箱を置いてきた。それでも鑢と鏨だけは懐に入れてある。" },
+      {
+        if: { flag: "took_toolbox" },
+        then: [{ s: "roku", t: "先導。前哨の作業小屋の工具箱、拾ってきてくれたんだな。あれがあれば、まだ働ける。" }],
+        else: [{ s: "roku", t: "先導。前哨では工具箱を置いてきた。それでも鑢と鏨だけは懐に入れてある。" }],
+      },
       { s: "roku", t: "借りは返す。ばらした殻の端材を集めるか、甲板で夜番をするか。好きに使ってくれ。" },
       {
         choice: [
@@ -367,7 +371,7 @@ export const EVENTS: DeckEvent[] = [
             ],
           },
           {
-            label: "引き止める（配給を戻す。糧−5）",
+            label: "引き止める（糧の箱を開けて見せる。糧−5）",
             if: { provisions: 5 },
             then: [
               { do: { give: { provisions: -5 }, set: { kept_leavers: true }, journal: "降りようとした四人を引き止め、配給を戻した。" } },
@@ -388,9 +392,9 @@ export const EVENTS: DeckEvent[] = [
       { s: "jin", t: "眠れんのか。……白蛇の話をしてやろう。前の渡りが峠で見たものだ。" },
       {
         s: "jin",
-        t: "白蛇は角で潮を呼ぶ。西の口の塩の門も、あの角が立てている。角を折れば門は崩れ、潮も呼ばれない。だが角は頭の上だ。脚を止めんと届かん。",
+        t: "白蛇は角で潮を呼ぶ。西の口の塩の門も、あの角が立てている。角を折れば門は崩れ、潮も呼ばれない。だが角は背の上だ。どこからでも狙えるが、当たりにくい。",
       },
-      { s: "jin", t: "角に届かんなら門を撃て。崩れた門は、白蛇が角を鳴らすまで崩れたままだ。" },
+      { s: "jin", t: "殻が少ないなら門を撃て。重砲なら一発で崩れる。崩れた門は、白蛇が角を鳴らすまで崩れたままだ。" },
       {
         choice: [
           {
@@ -403,7 +407,7 @@ export const EVENTS: DeckEvent[] = [
                   journal: "ジンから白蛇の話を聞いた。",
                 },
               },
-              { s: "jin", t: "脚から崩せ。角はそれからだ。……覚えたか。" },
+              { s: "jin", t: "角が遠けりゃ門だ。門が固けりゃ角だ。……覚えたか。" },
             ],
           },
           { label: "眠らせる", then: [{ do: { set: { heard_serpent: true } } }, { s: "jin", t: "そうだな。明日も歩く。" }] },
@@ -431,6 +435,7 @@ export const EVENTS: DeckEvent[] = [
               {
                 do: {
                   give: { people: 3, provisions: -4 },
+                  rescue: "八番渡りから歩いてきた人々（3人）",
                   set: { answered_eighth: true },
                   journal: "八番渡りの灯に灯を振り返した。明け方、三人が歩いて追いついた。",
                 },
@@ -810,7 +815,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_sou",
     bg: "camp",
-    when: { all: [{ alive: "sou" }, { day: 4 }] },
+    when: { all: [{ alive: "sou" }, { day: 4 }, { not: { seated: "sou" } }] },
     weight: 2,
     steps: [
       { s: "sou", t: "先導。……俺の殻は、まだ組まれてない。乗る殻が無い乗り手は、ただの重さだ。" },

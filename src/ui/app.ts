@@ -58,6 +58,7 @@ export class App {
   held = new Set<Action>();
   debugTile: ((x: number, y: number) => { x: number; y: number }) | null = null;
   debugPan: (() => number) | null = null;
+  debugRoute: ((id: string) => { x: number; y: number; top: number; bottom: number }) | null = null;
 
   constructor() {
     let kv: KV;
@@ -174,8 +175,9 @@ export class App {
   }
 
   newGame(cycle: number) {
-    const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
-    this.c = newCampaign(seed, this.settings.difficulty, cycle);
+    const fixed = Number(new URLSearchParams(location.search).get("seed"));
+    const seed = fixed > 0 ? fixed : (Date.now() ^ (Math.random() * 1e9)) >>> 0;
+    this.c = newCampaign(seed, this.settings.difficulty, cycle, this.meta.echo);
     this.stageKey = "";
     this.sync();
   }

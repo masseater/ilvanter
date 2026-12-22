@@ -2814,3 +2814,40 @@ body.narrow .bt-banner span {
   max-width: calc(100vw - 32px);
   text-align: center;
 }
+
+.aim-note {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+
+.aim-note.warn {
+  color: var(--red);
+}
+
+body.narrow .bt-left:not(.open) .sheet .aim-note:not(.warn) {
+  display: none;
+}
+
+body.narrow .bt-left .sheet .aim-note {
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.aim-rows .what small.cons.warn {
+  color: var(--red);
+}
+
+.rank-later {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+}
+
+.end-card h1 .sub {
+  display: block;
+  font-size: 0.5em;
+  line-height: 1.4;
+  margin-top: 6px;
+}

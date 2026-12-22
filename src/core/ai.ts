@@ -1,7 +1,9 @@
 import { part } from "../data/parts.ts";
 import {
   adjacentOrSame,
+  aimOf,
   apply,
+  chooseAim,
   canAttack,
   capacity,
   cargoWeight,
@@ -60,10 +62,17 @@ export function cargoValue(c: Cargo): number {
 
 type SlotPref = (a: Unit, t: Unit) => Slot[];
 
-function bestAttack(b: Battle, a: Unit, pref: SlotPref, value: (a: Unit, t: Unit, s: Slot, chance: number, dmg: number) => number) {
+function bestAttack(
+  b: Battle,
+  a: Unit,
+  pref: SlotPref,
+  value: (a: Unit, t: Unit, s: Slot, chance: number, dmg: number) => number,
+  only?: Unit,
+) {
   let best: { cmd: Command; ev: number } | null = null;
   for (const t of b.units) {
     if (t.state !== "active" || t.side === a.side) continue;
+    if (only && t !== only) continue;
     for (const { slot: ws, w } of weapons(a)) {
       if (!canAttack(b, a, ws, t)) continue;
       for (const s of pref(a, t)) {
@@ -103,6 +112,7 @@ function exposure(b: Battle, u: Unit, x: number, y: number): number {
   let e = 0;
   for (const o of b.units) {
     if (o.state !== "active" || o.side === u.side) continue;
+    if (o.side === "enemy" && aimOf(b, o) !== u) continue;
     const mp = moveRange(b, o);
     for (const { w } of weapons(o)) {
       const d = cheb(o.x, o.y, x, y);
@@ -477,9 +487,14 @@ function edgeDistance(b: Battle, x: number, y: number) {
 
 export function planEnemy(b: Battle, u: Unit) {
   if (u.ai === "boss" && bossAbilities(b, u) && (b.gate ?? []).length) return;
+  const fresh = !aimOf(b, u);
+  if (fresh) {
+    u.aim = chooseAim(b, u);
+    u.ap = Math.min(u.ap, 1);
+  }
   let guard = 0;
   while (u.state === "active" && u.ap > 0 && b.phase !== "ended" && guard++ < 6) {
-    const cmd = chooseEnemyCommand(b, u);
+    const cmd = chooseEnemyCommand(b, u, fresh);
     if (!cmd) break;
     if (cmd.t === "extract") {
       u.state = "out";
@@ -493,7 +508,7 @@ export function planEnemy(b: Battle, u: Unit) {
   }
 }
 
-function chooseEnemyCommand(b: Battle, u: Unit): Command | null {
+function chooseEnemyCommand(b: Battle, u: Unit, fresh: boolean): Command | null {
   const allies = active(b, "ally");
   const forecasts = [1, 2, 3].map((k) => tideForecast(b, k));
   const immune = u.ai === "keeper" || u.ai === "boss";
@@ -521,7 +536,8 @@ function chooseEnemyCommand(b: Battle, u: Unit): Command | null {
       if (take.length) return { t: "pickup", unit: u.id, pickup: pk.id, take };
     }
   }
-  const now = bestAttack(b, u, enemyPref(b), enemyAttackValue);
+  const target = fresh ? undefined : aimOf(b, u);
+  const now = target ? bestAttack(b, u, enemyPref(b), enemyAttackValue, target) : null;
   if (now && (u.moved || u.ai === "guard" || now.ev > 2.5)) return now.cmd;
   if (u.ap < 1) return null;
   const reach = reachable(b, u);
@@ -537,15 +553,16 @@ function chooseEnemyCommand(b: Battle, u: Unit): Command | null {
       else if (x >= forecasts[2]![y]!) s -= 10;
     }
     if (allies.length) {
-      const near = allies.reduce((a, c) => (cheb(x, y, c.x, c.y) < cheb(x, y, a.x, a.y) ? c : a), allies[0]!);
+      const goal = aimOf(b, u);
+      const near = goal ?? allies.reduce((a, c) => (cheb(x, y, c.x, c.y) < cheb(x, y, a.x, a.y) ? c : a), allies[0]!);
       s -= cheb(x, y, near.x, near.y) * approach;
       if (u.ai !== "beast") s += coverOf(b, near.x, near.y, x, y) * 3;
       if (u.ai === "guard") s -= manh(x, y, u.x, u.y) * 3;
-      if (u.ap >= 2) {
+      if (u.ap >= 2 && target) {
         const atk = withPos(u, x, y, () => {
           const save = u.moved;
           u.moved = true;
-          const r = bestAttack(b, u, enemyPref(b), enemyAttackValue);
+          const r = bestAttack(b, u, enemyPref(b), enemyAttackValue, target);
           u.moved = save;
           return r;
         });

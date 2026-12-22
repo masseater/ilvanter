@@ -2,8 +2,12 @@ import { pursuers, PURSUIT_BOSS, PURSUIT_FOOD, PURSUIT_TIDE } from "../../core/c
 import { audio } from "../../audio/audio.ts";
 import {
   adjacentOrSame,
+  aimOf,
+  aimedAt,
   apply,
   canAttack,
+  shotDamage,
+  SHIELD_CATCH,
   capacity,
   cargoLabel,
   cargoWeight,
@@ -675,7 +679,11 @@ export function battleScreen(app: App): Screen {
             null,
             h("span", { class: "pname" }, d.name),
             w && p.hp > 0
-              ? h("small", null, `威力${w.dmg}　射程${w.min}〜${w.max}${w.heavy ? "　止まって撃つ" : ""}${w.pull ? "　引く" : ""}`)
+              ? h(
+                  "small",
+                  null,
+                  `威力${shotDamage(b, u, w)}　射程${w.min}〜${w.max}${w.heavy ? "　止まって撃つ" : ""}${w.pull ? "　引く" : ""}`,
+                )
               : null,
           ),
           h(
@@ -687,6 +695,21 @@ export function battleScreen(app: App): Screen {
         );
       }),
     );
+
+  const aimNote = (u: Unit) => {
+    if (u.side === "enemy") {
+      const t = aimOf(b, u);
+      return h("p", { class: "aim-note" }, t ? `次の敵の番に狙う　${t.name}` : "狙う殻が無い。次の番は狙いを付け直すだけで撃たない");
+    }
+    const by = aimedAt(b, u);
+    if (!by.length) return h("p", { class: "aim-note" }, "次の敵の番、どの敵にも狙われていない");
+    const max = by.reduce((a, e) => a + Math.max(0, ...weapons(e).map((w) => shotDamage(b, e, w.w))), 0);
+    return h(
+      "p",
+      { class: "aim-note warn" },
+      `次の敵の番に狙われる　${by.map((e) => e.name).join("、")}（当たれば最大${max}）。届かない所へ退くか、遮蔽に入るか、先に倒す`,
+    );
+  };
 
   const unitSheet = (u: Unit) => {
     const enemy = u.side === "enemy";
@@ -747,6 +770,7 @@ export function battleScreen(app: App): Screen {
         enemy ? null : h("span", null, `行動 ${"●".repeat(u.ap)}${"○".repeat(Math.max(0, 2 - u.ap))}`),
         u.overwatch ? h("span", { class: "tag" }, "構え") : null,
       ),
+      aimNote(u),
       u.cargo.length
         ? h(
             "ul",
@@ -797,6 +821,7 @@ export function battleScreen(app: App): Screen {
           const p = t.parts[s]!;
           const d = part(p.def);
           const breaks = p.hp <= w.dmg;
+          const shield = s === "core" && !!t.parts.armL && t.parts.armL.hp > 0 && !!part(t.parts.armL.def).shield;
           return h(
             "li",
             {
@@ -813,7 +838,8 @@ export function battleScreen(app: App): Screen {
               "span",
               { class: "what" },
               h("b", null, `${SLOT_NAME[s]}　${d.name}`),
-              h("small", null, `${p.hp}/${d.armor}${breaks ? "　この一撃で壊れる" : ""}`),
+              h("small", null, `${p.hp}/${d.armor}${breaks ? "　当たれば壊れる" : ""}`),
+              shield ? h("small", { class: "cons warn" }, `当たっても${Math.round(SHIELD_CATCH * 100)}%は盾の腕が受ける`) : null,
               h(
                 "small",
                 { class: "cons" },
@@ -833,8 +859,8 @@ export function battleScreen(app: App): Screen {
         "p",
         { class: "muted" },
         app.touch
-          ? `撃つと${u.name}の行動は残り${u.ap}つとも尽きる。行を押して撃つ。もう一度［撃つ］で次の的。`
-          : `撃つと${u.name}の行動は残り${u.ap}つとも尽きる。数字キーか行を押して撃つ。［${keyLabel(app.settings.keys.attack)}］で次の的、［${keyLabel(app.settings.keys.cancel)}］で戻る。`,
+          ? `撃つと${u.name}の${u.ap > 1 ? `行動は残り${u.ap}つとも` : "最後の行動が"}尽きる。行を押して撃つ。もう一度［撃つ］で次の的。`
+          : `撃つと${u.name}の${u.ap > 1 ? `行動は残り${u.ap}つとも` : "最後の行動が"}尽きる。数字キーか行を押して撃つ。［${keyLabel(app.settings.keys.attack)}］で次の的、［${keyLabel(app.settings.keys.cancel)}］で戻る。`,
       ),
     );
   };
@@ -902,6 +928,13 @@ export function battleScreen(app: App): Screen {
         return { id: "t-end", text: `［番を終える${app.key("endTurn")}］。1の付いた升は、この番の終わりに潮に呑まれる` };
     }
     if (onlyFootLeft(b)) return { id: "retreat", text: "動ける殻はもう無い。［退く］で徒歩の者を戻り口まで歩かせ、戦いを畳む" };
+    const aimed = allies.find((u) => !u.foot && aimedAt(b, u).length);
+    if (aimed && !seen("aim"))
+      return {
+        id: "aim",
+        text: "赤い線は次の敵の番の狙い。敵は線の先の殻しか撃たない。狙われたら届かない所へ",
+        tile: aimed,
+      };
     if (gateClosed(b) && !seen("gate"))
       return {
         id: "gate",
@@ -994,11 +1027,13 @@ export function battleScreen(app: App): Screen {
           "section",
           { class: "sheet" },
           h("p", null, "崩す門の升を押す。数字は門の残り。崩れた升は殻が通れる。"),
-          h(
-            "p",
-            null,
-            "白蛇の角が折れるか、白蛇が倒れれば、門はすべて崩れる。崩れた門は、角が鳴ると立ち直る。角を鳴らした番、白蛇は撃たない。",
-          ),
+          app.narrow
+            ? null
+            : h(
+                "p",
+                null,
+                "白蛇の角が折れるか、白蛇が倒れれば、門はすべて崩れる。崩れた門は、角が鳴ると立ち直る。角を鳴らした番、白蛇は撃たない。",
+              ),
         ),
       );
     else if (mode.k === "mend") right.replaceChildren(h("section", { class: "sheet" }, h("p", null, "継ぐ僚機を押す。")));
@@ -1078,6 +1113,8 @@ export function battleScreen(app: App): Screen {
     app.persistMeta();
     const res = b.result;
     const out = b.units.filter((u) => u.side === "ally" && u.state === "out");
+    const shells = out.filter((u) => !u.foot);
+    const walked = out.filter((u) => u.foot);
     const lost = b.units.filter((u) => u.side === "ally" && u.state === "stone");
     const brought = out.flatMap((u) => u.cargo.map((it) => cargoLine(it)));
     audio.setMood(res === "escaped" ? "hub" : "over");
@@ -1089,7 +1126,9 @@ export function battleScreen(app: App): Screen {
         "dl",
         null,
         h("dt", null, "戻った殻"),
-        h("dd", null, out.map((u) => u.name).join("、") || "なし"),
+        h("dd", null, shells.map((u) => u.name).join("、") || "なし"),
+        walked.length ? h("dt", null, "歩いて戻った乗り手") : null,
+        walked.length ? h("dd", null, walked.map((u) => u.name).join("、")) : null,
         lost.length ? h("dt", null, "石になった") : null,
         lost.length ? h("dd", null, lost.map((u) => u.name).join("、")) : null,
         h("dt", null, "持ち帰る荷"),
@@ -1480,7 +1519,7 @@ export function battleScreen(app: App): Screen {
     }
     const u = unit(selected);
     const there = b.units.find((t) => t.state === "active" && t.x === x && t.y === y);
-    if (mode.k === "pull" || mode.k === "mend" || there?.side === "ally") {
+    if (mode.k === "pull" || mode.k === "mend" || mode.k === "gate" || there?.side === "ally") {
       clearInspect();
       handleClick(x, y);
       return;
@@ -1489,6 +1528,10 @@ export function battleScreen(app: App): Screen {
       clearInspect();
       startTarget(there);
       return;
+    }
+    if (there?.side === "enemy" && u && mode.k === "idle") {
+      audio.play("deny");
+      app.toast(u.ap < 1 ? `${u.name}は行動が残っていない` : `${u.name}からは届かない、または見通せない`, "warn");
     }
     if (u && mode.k === "idle" && reach && reach.has(idx(b, x, y)) && !(x === u.x && y === u.y) && !there) {
       if (pendingMove && pendingMove.x === x && pendingMove.y === y) {
@@ -1520,6 +1563,7 @@ export function battleScreen(app: App): Screen {
   };
 
   let touch: { y: number; pan: number; moved: boolean; tap: boolean } | null = null;
+  let ghost: { until: number; x: number; y: number } | null = null;
   const onDown = (e: PointerEvent) => {
     if ((e.target as HTMLElement).id !== "bt-hit") return;
     if (e.pointerType !== "mouse") {
@@ -1568,6 +1612,7 @@ export function battleScreen(app: App): Screen {
       hit.addEventListener("pointerup", (e) => {
         app.held.delete("fast");
         if (touch && touch.tap && !touch.moved && !busy()) {
+          ghost = { until: performance.now() + 700, x: e.clientX, y: e.clientY };
           const t = view.tileAt(e.clientX, e.clientY);
           if (t) handleTap(t.x, t.y);
         }
@@ -1590,6 +1635,18 @@ export function battleScreen(app: App): Screen {
         sheetOpen = !sheetOpen;
         refreshUi();
       });
+      el.addEventListener(
+        "click",
+        (e) => {
+          const g = ghost;
+          ghost = null;
+          if (!g || performance.now() > g.until || e.target === hit) return;
+          if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 24) return;
+          e.stopPropagation();
+          e.preventDefault();
+        },
+        true,
+      );
       leftcol = h("div", { class: "bt-leftcol" }, left, logEl);
       el.append(hit, top, leftcol, right, hintEl, actions, tip, dialog, bannerEl);
       refreshForecast();
@@ -1645,6 +1702,15 @@ export function battleScreen(app: App): Screen {
         : undefined;
       if (hu && !busy() && mode.k === "idle") enemyReach = new Set(reachable(b, hu, moveRange(b, hu)).keys());
       const hint = hintFor();
+      const aims =
+        !busy() && b.phase === "ally" && mode.k !== "dialog"
+          ? b.units
+              .filter((e) => e.side === "enemy" && e.state === "active")
+              .flatMap((e) => {
+                const t = aimOf(b, e);
+                return t ? [{ from: e.id, to: t.id, strong: hu === e || (!hu && selected === t.id) }] : [];
+              })
+          : undefined;
       const vm: ViewModel = {
         b,
         snap: disp,
@@ -1663,6 +1729,7 @@ export function battleScreen(app: App): Screen {
         pickHi,
         gateHi,
         hint: hint?.tile,
+        aims,
       };
       view.draw(vm, now);
       if (banner) {

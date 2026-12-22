@@ -1,10 +1,14 @@
 import { PILOTS } from "../data/roster.ts";
+import { node } from "../data/route.ts";
 import { part } from "../data/parts.ts";
 import {
   addPart,
+  daysUntilCaught,
+  tidePerDay,
   dismantle,
   holdCapacity,
   holdWeight,
+  rescue,
   jettison,
   mountedUids,
   passDays,
@@ -20,9 +24,11 @@ export type Cond =
   | { relic: string }
   | { scrap: number }
   | { alive: string }
+  | { seated: string }
   | { lostPilot: true }
   | { visited: string }
   | { day: number }
+  | { margin: number }
   | { provisions: number }
   | { heavy: number }
   | { spare: true }
@@ -38,6 +44,7 @@ export type Effect = {
   frame?: { name: string; parts: Partial<Record<Slot, string>>; pilot: string };
   drop?: string;
   tide?: number;
+  tideMargin?: number;
   days?: number;
   journal?: string;
   part?: { def: string; hp: number };
@@ -50,6 +57,7 @@ export type Effect = {
   sellSpares?: number;
   wearSpares?: number;
   heal?: boolean;
+  rescue?: string;
 };
 
 export type Step =
@@ -114,9 +122,11 @@ export function test(c: Campaign, cond: Cond): boolean {
   if ("relic" in cond) return c.relics.includes(cond.relic);
   if ("scrap" in cond) return c.res.scrap >= cond.scrap;
   if ("alive" in cond) return !!c.pilots[cond.alive]?.alive;
+  if ("seated" in cond) return c.frames.some((f) => f.pilot === cond.seated);
   if ("lostPilot" in cond) return Object.values(c.pilots).some((p) => !p.alive);
   if ("visited" in cond) return c.visited.includes(cond.visited);
   if ("day" in cond) return c.day >= cond.day;
+  if ("margin" in cond) return daysUntilCaught(c) >= cond.margin;
   if ("provisions" in cond) return c.res.provisions >= cond.provisions;
   if ("heavy" in cond) return holdWeight(c) >= holdCapacity(c) * cond.heavy;
   if ("spare" in cond) return spareParts(c).length > 0;
@@ -132,6 +142,7 @@ export function test(c: Campaign, cond: Cond): boolean {
 export function applyEffect(c: Campaign, e: Effect): string[] {
   const notes: string[] = [];
   if (e.set) Object.assign(c.flags, e.set);
+  if (e.rescue) rescue(c, e.rescue);
   if (e.give) {
     for (const [k, v] of Object.entries(e.give) as [keyof typeof c.res, number][]) c.res[k] = Math.max(0, c.res[k] + v);
   }
@@ -143,6 +154,7 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
   }
   if (e.drop) jettison(c, { relic: e.drop });
   if (e.tide) c.tide += e.tide;
+  if (e.tideMargin !== undefined) c.tide = Math.max(c.tide, node(c.node).x - e.tideMargin * tidePerDay(c));
   if (e.days) notes.push(...passDays(c, e.days));
   if (e.part) addPart(c, e.part.def, e.part.hp);
   if (e.crew) c.flags.crew = Number(c.flags.crew ?? 0) + e.crew;
@@ -220,6 +232,10 @@ export function advance(c: Campaign): Shown {
     if (!op) return { kind: "end", to: "hub" };
     switch (op.op) {
       case "say":
+        if (c.pilots[op.s] && !c.pilots[op.s]!.alive) {
+          st.pc++;
+          break;
+        }
         return { kind: "say", s: op.s, t: op.t };
       case "choice":
         return { kind: "choice", options: op.options.map((o, i) => ({ label: o.label, index: i, enabled: !o.if || test(c, o.if) })) };

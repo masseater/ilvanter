@@ -155,7 +155,7 @@ const list: PartDef[] = [
     value: 3,
     shield: true,
     salvageable: true,
-    desc: "胴を狙われると、半分は盾が受ける。",
+    desc: "胴を狙われると、3度に1度ほどは盾が受ける。",
   },
   {
     id: "arm_hook",
@@ -237,6 +237,17 @@ const list: PartDef[] = [
     tideCall: true,
     salvageable: true,
     desc: "潮を呼ぶ角。壊せば潮は呼ばれない。",
+  },
+  {
+    id: "back_horn_mended",
+    name: "継いだ角",
+    slot: "back",
+    armor: 12,
+    weight: 3,
+    value: 10,
+    tideCall: true,
+    salvageable: true,
+    desc: "一度折られて塩で継いだ角。元の角より固い。",
   },
 ];
 

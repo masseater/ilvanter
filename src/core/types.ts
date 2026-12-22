@@ -55,12 +55,13 @@ export type Terrain = "plain" | "scrub" | "rubble" | "rock" | "pillar" | "water"
 
 export type PartState = { def: string; hp: number; uid?: string };
 
-export type Cargo =
+export type Cargo = (
   | { kind: "part"; def: string; hp: number; uid?: string }
   | { kind: "supply"; what: "provisions" | "scrap"; amount: number }
   | { kind: "relic"; id: string }
   | { kind: "person"; id: string; name: string }
-  | { kind: "pilot"; pilotId: string };
+  | { kind: "pilot"; pilotId: string }
+) & { tag?: string };
 
 export type Unit = {
   id: string;
@@ -81,6 +82,7 @@ export type Unit = {
   frameId?: string;
   kills: number;
   born?: number;
+  aim?: string;
 };
 
 export type Pickup = {

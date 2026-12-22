@@ -1,4 +1,4 @@
-import type { Campaign } from "./campaign.ts";
+import type { Campaign, Echo } from "./campaign.ts";
 import { hashString } from "./rng.ts";
 import { node } from "../data/route.ts";
 
@@ -79,7 +79,7 @@ export function deleteSave(kv: KV, slot: SaveSlot) {
   kv.removeItem(key(slot));
 }
 
-export type Meta = { cleared: number; bestDays: number | null; endings: string[]; seenHints: string[] };
+export type Meta = { cleared: number; bestDays: number | null; endings: string[]; seenHints: string[]; echo?: Echo };
 
 export function readMeta(kv: KV): Meta {
   try {

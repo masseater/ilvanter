@@ -141,11 +141,12 @@ export function heightAt(b: Battle, x: number, y: number) {
   return b.height[idx(b, x, y)]!;
 }
 
-export type Reach = Map<number, { cost: number; prev: number }>;
+export type Step = { cost: number; prev: number };
+export type Reach = Map<number, Step> & { via?: Map<number, Step> };
 
 export function reachable(b: Battle, u: Unit, mp = moveRange(b, u)): Reach {
   const start = idx(b, u.x, u.y);
-  const best: Reach = new Map([[start, { cost: 0, prev: -1 }]]);
+  const best = new Map<number, Step>([[start, { cost: 0, prev: -1 }]]);
   const open = [start];
   while (open.length) {
     open.sort((a, c) => best.get(a)!.cost - best.get(c)!.cost);
@@ -174,21 +175,22 @@ export function reachable(b: Battle, u: Unit, mp = moveRange(b, u)): Reach {
       }
     }
   }
-  for (const k of [...best.keys()]) {
-    const x = k % b.w;
-    const y = Math.floor(k / b.w);
-    const o = unitAt(b, x, y);
-    if (o && o !== u) best.delete(k);
+  const ends: Reach = new Map();
+  for (const [k, v] of best) {
+    const o = unitAt(b, k % b.w, Math.floor(k / b.w));
+    if (!o || o === u) ends.set(k, v);
   }
-  return best;
+  ends.via = best;
+  return ends;
 }
 
 export function pathTo(b: Battle, reach: Reach, x: number, y: number): { x: number; y: number }[] {
   const path: { x: number; y: number }[] = [];
+  const via = reach.via ?? reach;
   let k = idx(b, x, y);
-  while (k >= 0 && reach.has(k)) {
+  while (k >= 0 && via.has(k)) {
     path.unshift({ x: k % b.w, y: Math.floor(k / b.w) });
-    k = reach.get(k)!.prev;
+    k = via.get(k)!.prev;
   }
   return path;
 }
@@ -439,6 +441,9 @@ export function downUnit(b: Battle, u: Unit) {
     if (c.kind === "pilot") {
       const spot = freeNear(b, u.x, u.y);
       if (spot) spawnFoot(b, c.pilotId, spot.x, spot.y);
+    } else if (c.kind === "person") {
+      addPickup(b, u.x, u.y, `落ちた${c.name}`, [c]);
+      log(b, `${c.name}が地面に落ちた。隣の殻で拾い直せる。潮に呑まれれば戻らない。`, "warn");
     } else addPickup(b, u.x, u.y, "落ちた荷", [c]);
   }
   u.cargo = [];
@@ -523,9 +528,14 @@ function damage(b: Battle, t: Unit, slot: Slot, dmg: number): { destroyed: Slot[
   return { destroyed, downed, redirected };
 }
 
+export function shotDamage(b: Battle, a: Unit, w: WeaponDef): number {
+  return w.dmg + (a.side === "enemy" && b.difficulty === "hard" ? 1 : 0);
+}
+
 export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, reaction = false) {
   const w = weaponAt(a, weaponSlot);
   if (!w) return;
+  const dmg = shotDamage(b, a, w);
   const info = hitInfo(b, a, weaponSlot, t, slot);
   const chance = reaction ? Math.max(5, info.chance - 10) : info.chance;
   const hit = roll(b.rng, chance);
@@ -549,7 +559,7 @@ export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, 
   }
   b.stats.hits += a.side === "ally" ? 1 : 0;
   const mark = b.log.length;
-  const r = damage(b, t, slot, w.dmg);
+  const r = damage(b, t, slot, dmg);
   const after = b.log.splice(mark);
   if (r.downed) a.kills++;
   emit(b, {
@@ -558,14 +568,14 @@ export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, 
     target: t.id,
     slot,
     hit: true,
-    dmg: w.dmg,
+    dmg,
     redirected: r.redirected,
     weapon: w.name,
     destroyed: r.destroyed,
     downed: r.downed,
     melee: !!w.melee,
   });
-  const where = r.redirected ? `${SLOT_NAME[slot]}を狙ったが盾が受けた` : `${SLOT_NAME[slot]}に${w.dmg}`;
+  const where = r.redirected ? `${SLOT_NAME[slot]}を狙ったが盾が受けた` : `${SLOT_NAME[slot]}に${dmg}`;
   log(
     b,
     `${a.name}の${w.name}が${t.name}の${where}。${r.destroyed.length ? r.destroyed.map((s) => SLOT_NAME[s]).join("と") + "が壊れた。" : ""}`,
@@ -629,7 +639,8 @@ export function apply(b: Battle, c: Command): string | null {
         u.x = step.x;
         u.y = step.y;
         walked.push(step);
-        if (triggerOverwatch(b, u)) break;
+        const shared = b.units.some((o) => o !== u && o.state === "active" && o.x === u.x && o.y === u.y);
+        if (!shared && triggerOverwatch(b, u)) break;
       }
       emit(b, { t: "move", unit: u.id, path: walked });
       return null;
@@ -770,7 +781,8 @@ export function apply(b: Battle, c: Command): string | null {
 
 export const SURGE_FROM = 3;
 
-function tideStep(t: Battle["tide"], turn: number): number {
+function tideStep(b: Battle, turn: number): number {
+  const t = b.tide;
   return (turn >= t.delay ? t.rate : 0) + (turn >= SURGE_FROM ? (t.surge ?? 0) : 0);
 }
 
@@ -784,7 +796,7 @@ export function tideForecast(b: Battle, turns: number): number[] {
   let front = t.front;
   const extra = [...t.extra];
   for (let i = 0; i < turns; i++) {
-    acc += tideStep(t, b.turn + i);
+    acc += tideStep(b, b.turn + i);
     if (t.pending && b.turn + i > t.pending.turn && (i === 0 || b.turn + i - 1 <= t.pending.turn))
       for (const r of t.pending.rows) extra[r] = extra[r]! + t.pending.amount;
     front = frontFrom(t, front, acc, extra);
@@ -795,7 +807,7 @@ export function tideForecast(b: Battle, turns: number): number[] {
 function advanceTide(b: Battle) {
   const t = b.tide;
   const before = [...t.front];
-  t.acc += tideStep(t, b.turn);
+  t.acc += tideStep(b, b.turn);
   if (t.pending && b.turn > t.pending.turn) {
     for (const r of t.pending.rows) t.extra[r] = t.extra[r]! + t.pending.amount;
     t.pending = null;
@@ -891,6 +903,7 @@ export function endAllyPhase(b: Battle) {
   if (ended(b)) return;
   b.turn++;
   spawnReinforcements(b);
+  setAims(b);
   for (const u of b.units)
     if (u.side === "ally" && u.state === "active") {
       u.ap = 2;
@@ -1036,8 +1049,39 @@ export function createBattle(
   });
   for (const e of m.enemies) makeEnemy(b, e.type, e.x, e.y);
   for (const p of m.pickups) addPickup(b, p.x, p.y, p.label, structuredClone(p.items));
+  setAims(b);
   log(b, m.objective, "info");
   return b;
+}
+
+export function aimOf(b: Battle, e: Unit): Unit | undefined {
+  if (!e.aim) return undefined;
+  const t = b.units.find((x) => x.id === e.aim);
+  return t && t.state === "active" && !t.foot && t.side !== e.side ? t : undefined;
+}
+
+export function threatReach(b: Battle, e: Unit): number {
+  return moveRange(b, e) + Math.max(0, ...weapons(e).map((w) => w.w.max));
+}
+
+export function chooseAim(b: Battle, e: Unit): string | undefined {
+  const shells = b.units.filter((u) => u.side !== e.side && u.state === "active" && !u.foot);
+  if (!shells.length) return undefined;
+  const reach = threatReach(b, e);
+  const score = (t: Unit) => {
+    const d = cheb(e.x, e.y, t.x, t.y);
+    const near = d <= reach;
+    return (near ? 0 : 1000) + (near && e.ai === "raider" && t.cargo.length ? -100 : 0) + d * 10 + (t.parts.core?.hp ?? 0) * 0.1;
+  };
+  return shells.reduce((a, t) => (score(t) < score(a) ? t : a), shells[0]!).id;
+}
+
+export function setAims(b: Battle) {
+  for (const e of b.units) if (e.side === "enemy" && e.state === "active") e.aim = chooseAim(b, e);
+}
+
+export function aimedAt(b: Battle, t: Unit): Unit[] {
+  return b.units.filter((e) => e.side === "enemy" && e.state === "active" && aimOf(b, e) === t);
 }
 
 export function allyUnits(b: Battle) {
