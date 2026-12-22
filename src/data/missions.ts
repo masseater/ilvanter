@@ -33,7 +33,7 @@ const list: MissionDef[] = [
       "00000000000000",
     ],
     extract: "west",
-    tide: { start: 14, every: 3, delay: 2, rowJitter: J },
+    tide: { start: 14, every: 2, delay: 2, rowJitter: J },
     allyStart: [
       { x: 9, y: 4 },
       { x: 9, y: 6 },
@@ -43,7 +43,12 @@ const list: MissionDef[] = [
       { x: 13, y: 7, type: "beast" },
     ],
     reinforcements: [{ turn: 4, x: 13, y: 4, type: "beast" }],
-    pickups: [{ x: 8, y: 2, label: "取り残された作業員", items: [{ kind: "person", id: "roku", name: "作業員ロク" }] }],
+    pickups: [
+      { x: 8, y: 2, label: "取り残された作業員", items: [{ kind: "person", id: "roku", name: "作業員ロク" }] },
+      { x: 10, y: 6, label: "前哨の糧庫", items: [{ kind: "supply", what: "provisions", amount: 9 }] },
+      { x: 11, y: 3, label: "見張り塔の長銃の腕", items: [{ kind: "part", def: "arm_rifle", hp: 4 }] },
+      { x: 5, y: 7, label: "作業小屋の工具箱", items: [{ kind: "supply", what: "scrap", amount: 6 }] },
+    ],
     turnLimit: 20,
   },
   {

@@ -76,12 +76,7 @@ export function titleScreen(app: App): Screen {
           h("nav", { class: "title-menu" }, items),
         ),
         sub,
-        h(
-          "footer",
-          { class: "title-foot" },
-          h("span", null, "絵と音はすべてコードで描いています"),
-          h("span", null, app.meta.cleared ? `踏破 ${app.meta.cleared}回` : ""),
-        ),
+        h("footer", { class: "title-foot" }, h("span", null, app.meta.cleared ? `踏破 ${app.meta.cleared}回` : "")),
       );
       setFocus(0);
     },

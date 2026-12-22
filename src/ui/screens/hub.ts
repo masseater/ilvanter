@@ -21,6 +21,7 @@ import {
   shellWeight,
   spareParts,
   tidePerDay,
+  crewRepair,
   tidePressure,
   type Campaign,
   type FrameBuild,
@@ -134,7 +135,7 @@ export function hubScreen(app: App): Screen {
         "td",
         { class: "hp" },
         cur ? meter(cur.hp, part(cur.def).armor) : null,
-        cur ? h("span", null, cur.hp <= 0 ? "壊" : `${cur.hp}/${part(cur.def).armor}`) : null,
+        cur ? h("span", { class: "num" }, cur.hp <= 0 ? "壊" : `${cur.hp}/${part(cur.def).armor}`) : null,
       ),
       h(
         "td",
@@ -145,7 +146,7 @@ export function hubScreen(app: App): Screen {
               {
                 class: "mini",
                 disabled: c.res.scrap < cost,
-                title: "資材で今すぐ直す。積んだ部位は1日ごとに3ずつ乗員が直す",
+                title: `資材で今すぐ直す。付けた部位は1日ごとに${crewRepair(c)}ずつ甲板員が直す`,
                 onclick: () => act(() => repair(c, cur!.uid), "mend"),
               },
               `直す −${cost}`,
@@ -488,7 +489,15 @@ export function hubScreen(app: App): Screen {
             {
               class: "btn",
               title: "乗員が積んだ部位を直し、負傷が癒える。潮は進む。",
-              onclick: () => {
+              onclick: (e: Event) => {
+                const btn = e.currentTarget as HTMLButtonElement;
+                if (daysUntilCaught(c) < 1 && !btn.classList.contains("armed")) {
+                  audio.play("deny");
+                  btn.classList.add("armed");
+                  btn.textContent = "それでも休む（潮に呑まれる）";
+                  app.toast("潮はもう母脚の背後にいる。休めば追いつかれる。", "warn");
+                  return;
+                }
                 const notes = rest(c);
                 audio.play("turn");
                 for (const n of notes) app.toast(n, "warn");

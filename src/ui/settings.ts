@@ -15,6 +15,7 @@ export type Action =
   | "drop"
   | "pull"
   | "menu"
+  | "undo"
   | "fast";
 
 export const ACTION_NAME: Record<Action, string> = {
@@ -32,6 +33,7 @@ export const ACTION_NAME: Record<Action, string> = {
   drop: "荷を置く",
   pull: "銛で引く",
   menu: "記録と設定",
+  undo: "歩きを戻す",
   fast: "早送り（押している間）",
 };
 
@@ -50,6 +52,7 @@ export const DEFAULT_KEYS: Record<Action, string> = {
   drop: "KeyD",
   pull: "KeyH",
   menu: "KeyM",
+  undo: "KeyZ",
   fast: "ShiftLeft",
 };
 

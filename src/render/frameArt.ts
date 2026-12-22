@@ -7,7 +7,7 @@ export type FrameStyle = "ally" | "raider" | "white" | "beast";
 const STYLE: Record<FrameStyle, { fill: string; stroke: string; shade: string; accent: string }> = {
   ally: { fill: "#f2ecda", stroke: P.ink, shade: "rgba(42,36,28,0.55)", accent: P.ochre },
   raider: { fill: "#e9cdbd", stroke: "#6e2519", shade: "rgba(110,37,25,0.55)", accent: P.red },
-  white: { fill: "#fbfaf6", stroke: "#56676d", shade: "rgba(86,103,109,0.45)", accent: "#56676d" },
+  white: { fill: "#dde5e4", stroke: "#33464d", shade: "rgba(51,70,77,0.5)", accent: "#33464d" },
   beast: { fill: "#f4f3ee", stroke: "#4d5d62", shade: "rgba(77,93,98,0.5)", accent: "#4d5d62" },
 };
 

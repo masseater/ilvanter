@@ -1,5 +1,6 @@
 import type { Battle, Pickup, Snapshot, Terrain, Unit } from "../core/types.ts";
 import { part } from "../data/parts.ts";
+import { cargoWeight } from "../core/battle.ts";
 import { drawFoot, drawFrame, styleFor } from "./frameArt.ts";
 import { GOTHIC, MINCHO, P, hash2 } from "./palette.ts";
 import { fillPaper, hatch, inkCircle, wobbleLine } from "./paper.ts";
@@ -488,7 +489,7 @@ export class BattleView {
       g.lineWidth = 1;
       for (let y = 0; y < b.h; y++) {
         const from = Math.max(0, f[y]!);
-        const to = Math.min(b.w, Math.ceil(m.front[y]!));
+        const to = Math.min(b.w, Math.ceil(k === 0 ? m.front[y]! : m.forecast[k - 1]![y]!));
         if (from >= to) continue;
         hatch(g, from * ts, y * ts, (to - from) * ts, ts, k === 0 ? 6 : 9, -Math.PI / 4);
         g.fillStyle = k === 0 ? "rgba(96,122,130,0.85)" : "rgba(96,122,130,0.5)";
@@ -540,6 +541,34 @@ export class BattleView {
     const X = (p.x + 0.5) * ts;
     const Y = (p.y + 0.5) * ts;
     const kinds = new Set(p.items.map((i) => i.kind));
+    const weight = p.items.reduce((a, i) => a + cargoWeight(i), 0);
+    const L = p.x * ts;
+    const T = p.y * ts;
+    const k = ts * 0.2;
+    g.strokeStyle = kinds.has("person") ? P.red : P.ochre;
+    g.lineWidth = 2;
+    g.beginPath();
+    for (const [cx, cy, dx, dy] of [
+      [L + 3, T + 3, 1, 1],
+      [L + ts - 3, T + 3, -1, 1],
+      [L + 3, T + ts - 3, 1, -1],
+      [L + ts - 3, T + ts - 3, -1, -1],
+    ] as const) {
+      g.moveTo(cx + dx * k, cy);
+      g.lineTo(cx, cy);
+      g.lineTo(cx, cy + dy * k);
+    }
+    g.stroke();
+    const tag = `荷${weight}`;
+    g.font = `700 ${Math.max(10, ts * 0.19)}px ${GOTHIC}`;
+    const tw = g.measureText(tag).width + 6;
+    const th = Math.max(13, ts * 0.25);
+    g.fillStyle = kinds.has("person") ? P.red : P.ochre;
+    g.fillRect(L + ts - tw - 2, T + ts - th - 2, tw, th);
+    g.fillStyle = "#f6f1e2";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(tag, L + ts - tw / 2 - 2, T + ts - th / 2 - 1);
     g.lineWidth = 1.3;
     if (kinds.has("person")) {
       g.strokeStyle = P.red;
@@ -657,7 +686,35 @@ export class BattleView {
       drawFoot(g, X, Y, R, now);
       return;
     }
-    drawFrame(g, u.parts, styleFor(u.side, u.ai), X, Y, R, pos.facing, now);
+    const face = Math.round(pos.facing / (Math.PI / 2)) * (Math.PI / 2);
+    if (u.side === "enemy") {
+      g.save();
+      g.fillStyle = u.ai === "raider" ? "rgba(168,57,42,0.14)" : "rgba(86,103,109,0.16)";
+      g.strokeStyle = u.ai === "raider" ? "rgba(168,57,42,0.55)" : "rgba(86,103,109,0.6)";
+      g.lineWidth = 1;
+      g.setLineDash([3, 3]);
+      g.beginPath();
+      g.arc(X, Y, ts * (u.ai === "boss" ? 0.62 : 0.44), 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.restore();
+    }
+    if (u.ai === "boss") {
+      g.save();
+      g.strokeStyle = "rgba(86,103,109,0.7)";
+      g.lineWidth = 1.2;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2 + now * 0.15;
+        const r1 = ts * 0.66;
+        const r2 = ts * (0.74 + hash2(i, 3) * 0.1);
+        g.beginPath();
+        g.moveTo(X + Math.cos(a) * r1, Y + Math.sin(a) * r1);
+        g.lineTo(X + Math.cos(a) * r2, Y + Math.sin(a) * r2);
+        g.stroke();
+      }
+      g.restore();
+    }
+    drawFrame(g, u.parts, styleFor(u.side, u.ai), X, Y, u.ai === "boss" ? R * 1.3 : R, face, now);
     const core = u.parts.core;
     if (core) {
       const max = coreMax(u);

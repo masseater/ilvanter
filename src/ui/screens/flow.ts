@@ -1,9 +1,21 @@
 import { audio } from "../../audio/audio.ts";
-import { canTravel, deployable, holdCapacity, holdWeight, tidePerDay, travelDays, type Campaign } from "../../core/campaign.ts";
+import {
+  canTravel,
+  crewRepair,
+  deployable,
+  frameStats,
+  operable,
+  holdCapacity,
+  holdWeight,
+  partByUid,
+  tidePerDay,
+  travelDays,
+  type Campaign,
+} from "../../core/campaign.ts";
 import { backToHub, deploy, leaveResult, travel } from "../../core/flow.ts";
 import { readHead } from "../../core/save.ts";
 import { mission } from "../../data/missions.ts";
-import { ENEMIES } from "../../data/parts.ts";
+import { ENEMIES, part } from "../../data/parts.ts";
 import { ROUTE, node, type RouteNode } from "../../data/route.ts";
 import { MINCHO, GOTHIC, P, hash2 } from "../../render/palette.ts";
 import { fillPaper, hatch, inkCircle } from "../../render/paper.ts";
@@ -262,6 +274,9 @@ export function routeScreen(app: App): Screen {
         g.textBaseline = "middle";
         g.fillText(KIND_MARK[n.kind], p.x, p.y + 1);
         g.font = `${focus ? "bold " : ""}14px ${MINCHO}`;
+        const lw = g.measureText(n.label).width + 10;
+        g.fillStyle = "rgba(232,225,204,0.92)";
+        g.fillRect(p.x - lw / 2, p.y + 27, lw, 19);
         g.fillStyle = swallowed ? P.tideEdge : P.ink;
         g.fillText(n.label, p.x, p.y + 36);
         if (here) {
@@ -378,6 +393,20 @@ export function deployScreen(app: App): Screen {
   const chosen = new Set(avail.slice(0, limit).map((d) => d.frame.id));
   let list: HTMLElement;
   let go: HTMLButtonElement;
+  const deployStats = (f: (typeof c.frames)[number]) => {
+    const st = frameStats(c, f);
+    const core = partByUid(c, f.slots.core);
+    const coreMax = core ? part(core.def).armor : 0;
+    const warn: string[] = [];
+    if (!st.weapons.length) warn.push("腕の武器が無い。体当たりしかできない");
+    if (core && core.hp <= coreMax * 0.4) warn.push("胴が危うい");
+    return h(
+      "span",
+      { class: "st" },
+      `胴${core?.hp ?? 0}/${coreMax}　歩み${st.mp}　積載${st.carry}　${st.weapons.join("・") || "武器なし"}`,
+      warn.length ? h("em", { class: "red" }, warn.join("。")) : null,
+    );
+  };
   const render = () => {
     list.replaceChildren(
       ...c.frames.map((f) => {
@@ -408,7 +437,7 @@ export function deployScreen(app: App): Screen {
             },
           },
           frameCanvas(c, f, 88),
-          h("span", { class: "nm" }, h("b", null, f.name), h("small", null, d ? d.pilot.name : why)),
+          h("span", { class: "nm" }, h("b", null, f.name), h("small", null, d ? d.pilot.name : why), d ? deployStats(f) : null),
           h("span", { class: "mark" }, on ? "出る" : ""),
         );
       }),
@@ -468,7 +497,7 @@ export function deployScreen(app: App): Screen {
           h("h2", null, `出す殻　${limit}機まで`),
           list,
           h("div", { class: "deploy-go" }, go),
-          h("p", { class: "muted" }, "出さなかった殻は母脚で待つ。戦いで壊れた部位は、乗員が1日に3ずつ直す。"),
+          h("p", { class: "muted" }, `出さなかった殻は母脚で待つ。戦いで壊れた部位は、甲板員が1日に${crewRepair(c)}ずつ直す。`),
         ),
         h("button", { class: "corner-menu", onclick: () => app.openMenu() }, "記録・設定"),
       );
@@ -627,7 +656,7 @@ export function demoEndScreen(app: App): Screen {
             h("dt", null, "母脚に残った人"),
             h("dd", null, `${c.res.people}人`),
             h("dt", null, "殻"),
-            h("dd", null, c.frames.map((f) => f.name).join("、")),
+            h("dd", null, c.frames.map((f) => (operable(c, f) ? f.name : `${f.name}（動かない）`)).join("、") || "なし"),
             h("dt", null, "連れてきた人"),
             h("dd", null, saved.join("、") || "なし"),
             h("dt", null, "失った乗り手"),

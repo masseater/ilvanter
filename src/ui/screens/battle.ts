@@ -1,3 +1,4 @@
+import { pursuers, PURSUIT_FOOD, PURSUIT_TIDE } from "../../core/campaign.ts";
 import { audio } from "../../audio/audio.ts";
 import {
   adjacentOrSame,
@@ -7,6 +8,7 @@ import {
   cargoLabel,
   cargoWeight,
   hitInfo,
+  weaponAt,
   load,
   moveRange,
   onExtract,
@@ -113,19 +115,35 @@ export function battleScreen(app: App): Screen {
     reach = u && u.ap >= 1 && mode.k === "idle" && !busy() ? reachable(b, u) : null;
   };
 
+  let undoSnap: string | null = null;
   const run = (cmd: Command) => {
+    const before = cmd.t === "move" ? JSON.stringify({ ...b, events: [] }) : null;
     const err = apply(b, cmd);
     if (err) {
       audio.play("deny");
       app.toast(err, "warn");
       return false;
     }
+    undoSnap = before && b.events.every((ev) => ev.t === "move") ? before : null;
     queue.push(...b.events.splice(0));
     mode = { k: "idle" };
     reach = null;
     closeDialog();
     refreshUi();
     return true;
+  };
+
+  const undoMove = () => {
+    if (!undoSnap || busy()) return;
+    const prev = JSON.parse(undoSnap) as typeof b;
+    for (const k of Object.keys(b) as (keyof typeof b)[]) delete b[k];
+    Object.assign(b, prev);
+    undoSnap = null;
+    audio.play("click");
+    mode = { k: "idle" };
+    refreshForecast();
+    refreshReach();
+    refreshUi();
   };
 
   const selectUnit = (id: string | undefined) => {
@@ -278,6 +296,7 @@ export function battleScreen(app: App): Screen {
           on: () => openDrop(u),
         });
     }
+    if (undoSnap) out.push({ id: "undo", label: "歩きを戻す", enabled: true, on: () => undoMove() });
     out.push({ id: "endTurn", label: "番を終える", enabled: true, on: () => endTurn() });
     return out;
   };
@@ -330,6 +349,17 @@ export function battleScreen(app: App): Screen {
     let pk = near.find((p) => p.id === first.id) ?? first;
     const chosen = new Set<number>();
     const cap = capacity(b, u);
+    const only = pk.items[0];
+    if (
+      near.length === 1 &&
+      pk.items.length === 1 &&
+      only &&
+      (only.kind === "person" || only.kind === "pilot") &&
+      load(u) + cargoWeight(only) <= cap
+    ) {
+      if (run({ t: "pickup", unit: u.id, pickup: pk.id, take: [0] })) audio.play("pickup");
+      return;
+    }
     const render = () => {
       const base = load(u);
       const add = [...chosen].reduce((s, i) => s + cargoWeight(pk.items[i]!), 0);
@@ -503,7 +533,12 @@ export function battleScreen(app: App): Screen {
               ? h("small", null, `威力${w.dmg}　射程${w.min}〜${w.max}${w.heavy ? "　止まって撃つ" : ""}${w.pull ? "　引く" : ""}`)
               : null,
           ),
-          h("td", { class: "hp" }, meter(p.hp, d.armor, enemy ? "red" : ""), h("span", null, p.hp <= 0 ? "壊" : `${p.hp}`)),
+          h(
+            "td",
+            { class: "hp" },
+            meter(p.hp, d.armor, enemy ? "red" : ""),
+            h("span", { class: "num" }, p.hp <= 0 ? "壊" : `${p.hp}/${d.armor}`),
+          ),
         );
       }),
     );
@@ -575,7 +610,7 @@ export function battleScreen(app: App): Screen {
   const targetPanel = (u: Unit, t: Unit, weapon: Slot, row: number) => {
     const ws = weapons(u).filter((w) => canAttack(b, u, w.slot, t));
     const slots = targetableSlots(t);
-    const w = part(u.parts[weapon]!.def).weapon!;
+    const w = weaponAt(u, weapon)!;
     return h(
       "section",
       { class: "sheet target" },
@@ -630,7 +665,11 @@ export function battleScreen(app: App): Screen {
               h("b", null, `${SLOT_NAME[s]}　${d.name}`),
               h("small", null, `${p.hp}/${d.armor}${breaks ? "　この一撃で壊れる" : ""}`),
               h("small", { class: "cons" }, CONSEQUENCE[s]),
-              h("small", { class: "why" }, hi.parts.map((x) => `${x.label}${x.value >= 0 ? "+" : ""}${x.value}`).join("　")),
+              h(
+                "small",
+                { class: "why" },
+                hi.parts.map((x) => h("span", { class: "nw" }, `${x.label}${x.value >= 0 ? "+" : ""}${x.value}`)),
+              ),
             ),
             h("span", { class: "pct" }, String(hi.chance), h("small", null, "%")),
           );
@@ -639,7 +678,7 @@ export function battleScreen(app: App): Screen {
       h(
         "p",
         { class: "muted" },
-        `数字キーか行を押して撃つ。［${keyLabel(app.settings.keys.attack)}］で次の的、［${keyLabel(app.settings.keys.cancel)}］で戻る。`,
+        `撃つと${u.name}の行動は残り${u.ap}つとも尽きる。数字キーか行を押して撃つ。［${keyLabel(app.settings.keys.attack)}］で次の的、［${keyLabel(app.settings.keys.cancel)}］で戻る。`,
       ),
     );
   };
@@ -655,6 +694,12 @@ export function battleScreen(app: App): Screen {
         p.items.map((it) => h("li", null, `${cargoLine(it)}　重さ${cargoWeight(it)}`)),
       ),
     );
+
+  const tideLater = () => {
+    for (let k = 1; k < forecast.length; k++)
+      if (forecast[k]!.some((f, y) => f < forecast[0]![y]!)) return `次の番は動かない。${k + 1}番後に進む`;
+    return "しばらく動かない";
+  };
 
   const tideTurnsAt = (x: number, y: number) => {
     for (let k = 0; k < forecast.length; k++) if (x >= forecast[k]![y]!) return k + 1;
@@ -719,10 +764,22 @@ export function battleScreen(app: App): Screen {
         "div",
         { class: "bt-tide" },
         h("span", { class: "lbl" }, "潮"),
-        h("span", null, maxAdv > 0 ? `次の番で最大${maxAdv}升進む` : "次の番は動かない"),
-        b.tide.pending ? h("span", { class: "red" }, "　招かれた潮が来る") : null,
+        h("span", null, maxAdv > 0 ? `次の番の終わりに最大${maxAdv}升進む` : tideLater()),
+        b.tide.pending ? h("span", { class: "red" }, "　角に招かれた列が2升進む") : null,
       ),
-      h("div", { class: "bt-obj" }, m.objective),
+      h(
+        "div",
+        { class: "bt-obj" },
+        m.objective,
+        (() => {
+          const pu = pursuers(b);
+          const parts = [
+            pu.beasts ? `${pu.names}は潮を${(pu.beasts * PURSUIT_TIDE).toFixed(1)}日早める` : "",
+            pu.raiders ? `野盗${pu.raiders}は糧を${pu.raiders * PURSUIT_FOOD}盗む` : "",
+          ].filter(Boolean);
+          return parts.length ? h("small", null, `残して帰れば、${parts.join("。")}`) : null;
+        })(),
+      ),
       h("button", { class: "corner-menu", onclick: () => app.openMenu() }, "記録・設定"),
     );
     left.replaceChildren(u ? unitSheet(u) : h("section", { class: "sheet empty" }, h("p", { class: "muted" }, "自分の殻を押して選ぶ。")));
@@ -778,7 +835,7 @@ export function battleScreen(app: App): Screen {
         "ul",
         null,
         h("li", null, h("i", { class: "sw tide" }), "白　潮。触れた殻は石になる"),
-        h("li", null, h("i", { class: "sw hatch" }), "斜線　次の番に潮が来る（数字は何番後か）"),
+        h("li", null, h("i", { class: "sw hatch" }), "斜線　これから潮が来る升。数字はあと何番で来るか"),
         h("li", null, h("i", { class: "sw exit" }), "朱の破線　ここで離脱できる"),
         h("li", null, h("i", { class: "sw reach" }), "黄　この番に歩ける升"),
       ),
@@ -1083,6 +1140,12 @@ export function battleScreen(app: App): Screen {
       run({ t: "move", unit: u.id, x, y });
       return;
     }
+    if (u && !(x === u.x && y === u.y) && mode.k === "idle") {
+      audio.play("deny");
+      if (u.ap < 1) app.toast(`${u.name}は行動が残っていない`, "warn");
+      else if (x >= Math.ceil(b.tide.front[y]!)) app.toast("潮の升には入れない", "warn");
+      else app.toast(`届かない。${u.name}がこの番に歩けるのは黄の升まで`, "warn");
+    }
   };
 
   const onPointerMove = (e: PointerEvent) => {
@@ -1108,6 +1171,8 @@ export function battleScreen(app: App): Screen {
     const { x, y } = hover;
     const lines: string[] = [];
     const isTide = x >= Math.ceil(front[y]!);
+    const pk = b.pickups.find((p) => p.x === x && p.y === y);
+    if (pk) lines.push(`荷　${pk.items.map((i) => `${cargoLine(i)}（重さ${cargoWeight(i)}）`).join("、")}`);
     if (isTide) lines.push("潮　入れば石になる");
     else {
       lines.push(TERRAIN_INFO[terrainAt(b, x, y)] ?? "");
@@ -1137,6 +1202,7 @@ export function battleScreen(app: App): Screen {
       return;
     }
     const t = view.tileAt(e.clientX, e.clientY);
+    tip.classList.remove("on");
     if (t) handleClick(t.x, t.y);
   };
 
@@ -1280,6 +1346,10 @@ export function battleScreen(app: App): Screen {
           return true;
         }
         return false;
+      }
+      if (a === "undo") {
+        undoMove();
+        return true;
       }
       if (a === "nextUnit") {
         cycleUnit(e.shiftKey ? -1 : 1);

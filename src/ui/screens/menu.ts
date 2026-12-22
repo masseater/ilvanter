@@ -172,7 +172,10 @@ export function settingsPanel(app: App, back: () => void): HTMLElement {
                 app.keyCapture = (code) => {
                   if (code !== "Escape" || a === "cancel") {
                     for (const [other, k] of Object.entries(s.keys) as [Action, string][])
-                      if (k === code && other !== a) s.keys[other] = s.keys[a];
+                      if (k === code && other !== a) {
+                        s.keys[other] = s.keys[a];
+                        app.toast(`「${ACTION_NAME[other]}」と入れ替えた（${keyLabel(s.keys[a])}）`);
+                      }
                     s.keys[a] = code;
                     save();
                   }

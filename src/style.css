@@ -615,7 +615,7 @@ input[type="range"] {
   transform: translateX(-50%);
   width: min(920px, 92vw);
   min-height: 150px;
-  background: rgba(241, 235, 218, 0.95) var(--paper-tex);
+  background: var(--paper-light) var(--paper-tex);
   border-top: 4px double var(--ink);
   border-bottom: 1px solid var(--ink);
   padding: 18px 32px 22px 108px;
@@ -680,7 +680,11 @@ input[type="range"] {
   left: 50%;
   top: 47%;
   transform: translate(-50%, -50%);
-  width: min(760px, 88vw);
+  width: min(820px, 88vw);
+  padding: 22px 36px;
+  background: rgba(241, 235, 218, 0.93);
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
   text-align: center;
   font-family: var(--mincho);
   font-size: 25px;
@@ -906,9 +910,9 @@ table.parts td.hp {
   white-space: nowrap;
 }
 
-table.parts td.hp span {
+table.parts td.hp span.num {
   display: inline-block;
-  min-width: 2.6em;
+  min-width: 3.4em;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -1480,7 +1484,7 @@ dd {
 }
 
 .frame-card {
-  width: 300px;
+  width: 340px;
   background: rgba(241, 235, 218, 0.9) var(--paper-tex);
   border-top: 3px double var(--ink);
   border-bottom: 1px solid var(--ink2);
@@ -1989,4 +1993,36 @@ ul.plain li {
 
 .result .pursuit {
   margin: 4px 0 12px;
+}
+
+.bt-obj small {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--gothic);
+  font-size: 12px;
+  color: var(--red);
+}
+
+table.parts th {
+  white-space: nowrap;
+}
+
+.deploy-card .nm .st {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--ink2);
+  font-variant-numeric: tabular-nums;
+}
+
+.deploy-card .nm .st em {
+  display: block;
+  font-style: normal;
+  font-weight: 700;
+}
+
+small.why .nw {
+  display: inline-block;
+  margin-right: 0.8em;
+  white-space: nowrap;
 }

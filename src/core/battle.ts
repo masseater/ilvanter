@@ -112,8 +112,11 @@ export function weapons(u: Unit): { slot: Slot; w: WeaponDef }[] {
       if (w) out.push({ slot: s, w });
     }
   }
+  if (!out.length && u.side === "ally" && !u.foot && u.parts.core && u.parts.core.hp > 0) out.push({ slot: "core", w: RAM });
   return out;
 }
+
+export const RAM: WeaponDef = { name: "体当たり", dmg: 2, min: 1, max: 1, acc: 70, falloffFrom: 1, falloff: 0, melee: true };
 
 const walksInTide = (u: Unit) => u.ai === "keeper" || u.ai === "boss";
 
@@ -190,9 +193,12 @@ export function coverOf(b: Battle, ax: number, ay: number, tx: number, ty: numbe
   return c;
 }
 
+export function weaponAt(u: Unit, slot: Slot): WeaponDef | undefined {
+  return weapons(u).find((x) => x.slot === slot)?.w;
+}
+
 export function hitInfo(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot): HitInfo {
-  const ap = a.parts[weaponSlot];
-  const w = ap ? part(ap.def).weapon : undefined;
+  const w = weaponAt(a, weaponSlot);
   if (!w) return { chance: 0, parts: [], inRange: false, los: false };
   const d = cheb(a.x, a.y, t.x, t.y);
   const inRange = d >= w.min && d <= w.max;
@@ -242,9 +248,7 @@ export function hitInfo(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slo
 
 export function canAttack(b: Battle, a: Unit, weaponSlot: Slot, t: Unit): boolean {
   if (a.ap < 1 || t.state !== "active" || t.side === a.side || !t.parts.core) return false;
-  const p = a.parts[weaponSlot];
-  if (!p || p.hp <= 0) return false;
-  const w = part(p.def).weapon;
+  const w = weaponAt(a, weaponSlot);
   if (!w) return false;
   if (w.heavy && a.moved) return false;
   const h = hitInfo(b, a, weaponSlot, t, "core");
@@ -393,8 +397,8 @@ function damage(b: Battle, t: Unit, slot: Slot, dmg: number): { destroyed: Slot[
 }
 
 export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, reaction = false) {
-  const p = a.parts[weaponSlot]!;
-  const w = part(p.def).weapon!;
+  const w = weaponAt(a, weaponSlot);
+  if (!w) return;
   const info = hitInfo(b, a, weaponSlot, t, slot);
   const chance = reaction ? Math.max(5, info.chance - 10) : info.chance;
   const hit = roll(b.rng, chance);
@@ -413,11 +417,13 @@ export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, 
       downed: false,
       melee: !!w.melee,
     });
-    log(b, `${a.name}の${w.name}は外れた（${chance}%）。`, "miss");
+    log(b, `${a.name}の${w.name}は外れた（見込み${chance}%）。`, "miss");
     return;
   }
   b.stats.hits += a.side === "ally" ? 1 : 0;
+  const mark = b.log.length;
   const r = damage(b, t, slot, w.dmg);
+  const after = b.log.splice(mark);
   if (r.downed) a.kills++;
   emit(b, {
     t: "shot",
@@ -438,6 +444,7 @@ export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, 
     `${a.name}の${w.name}が${t.name}の${where}。${r.destroyed.length ? r.destroyed.map((s) => SLOT_NAME[s]).join("と") + "が壊れた。" : ""}`,
     "hit",
   );
+  b.log.push(...after);
 }
 
 function triggerOverwatch(b: Battle, mover: Unit) {
@@ -539,7 +546,14 @@ export function apply(b: Battle, c: Command): string | null {
       if (!pk.items.length) b.pickups = b.pickups.filter((x) => x !== pk);
       u.ap -= 1;
       emit(b, { t: "pickup", unit: u.id, pickup: pk.id });
-      log(b, `${u.name}が${pk.label}から${take.length}つ積んだ。`, "info");
+      log(
+        b,
+        `${u.name}が${u.cargo
+          .slice(-take.length)
+          .map((x) => cargoLabel(x, b.pilots))
+          .join("、")}を積んだ。`,
+        "info",
+      );
       return null;
     }
     case "drop": {
@@ -614,7 +628,8 @@ export function tideForecast(b: Battle, turns: number): number[] {
   const extra = [...t.extra];
   for (let i = 0; i < turns; i++) {
     if (b.turn + i >= t.delay) acc += t.rate;
-    if (i === 0 && t.pending) for (const r of t.pending.rows) extra[r] = extra[r]! + t.pending.amount;
+    if (t.pending && b.turn + i > t.pending.turn && (i === 0 || b.turn + i - 1 <= t.pending.turn))
+      for (const r of t.pending.rows) extra[r] = extra[r]! + t.pending.amount;
     front = frontFrom(t, front, acc, extra);
   }
   return front;
@@ -624,7 +639,7 @@ function advanceTide(b: Battle) {
   const t = b.tide;
   const before = [...t.front];
   if (b.turn >= t.delay) t.acc += t.rate;
-  if (t.pending) {
+  if (t.pending && b.turn > t.pending.turn) {
     for (const r of t.pending.rows) t.extra[r] = t.extra[r]! + t.pending.amount;
     t.pending = null;
   }
