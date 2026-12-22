@@ -190,6 +190,7 @@ export type Battle = {
   pilots: Record<string, Pilot>;
   difficulty: Difficulty;
   result: null | "escaped" | "wiped" | "leaderLost";
+  peopleLost?: string[];
   stats: { shots: number; hits: number; actions: number };
 };
 

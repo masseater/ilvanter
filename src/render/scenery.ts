@@ -532,11 +532,12 @@ export function drawTitleArt(g: G, w: number, h: number, t: number) {
     }
     g.stroke();
   }
-  const front = w * (0.86 - ((t * 0.004) % 0.08));
+  const tall = h > w * 1.2;
+  const front = w * ((tall ? 0.97 : 0.86) - ((t * 0.004) % 0.08));
   g.save();
   g.beginPath();
   g.moveTo(w, 0);
-  for (let y = 0; y <= h; y += 10) g.lineTo(front - noise1(y / 60, 3) * 90 - Math.sin(y * 0.02 + t * 0.3) * 6, y);
+  for (let y = 0; y <= h; y += 10) g.lineTo(front - noise1(y / 60, 3) * (tall ? 50 : 90) - Math.sin(y * 0.02 + t * 0.3) * 6, y);
   g.lineTo(w, h);
   g.closePath();
   g.fillStyle = P.tide;
@@ -557,7 +558,8 @@ export function drawTitleArt(g: G, w: number, h: number, t: number) {
     g.stroke();
   }
   g.restore();
-  drawWalker(g, w * 0.7, h * 0.66, Math.min(0.95, w / 1600), t);
+  if (tall) drawWalker(g, w * 0.48, h * 0.3, Math.min(0.6, w / 720), t);
+  else drawWalker(g, w * 0.7, h * 0.66, Math.min(0.95, w / 1600), t);
   g.strokeStyle = P.red;
   g.lineWidth = 1.2;
   g.setLineDash([6, 5]);

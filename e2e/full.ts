@@ -32,9 +32,10 @@ for (let p = 0; p < 5; p++)
       days: number;
       battles: number;
       path: string[];
+      shellless: boolean;
     };
     lines.push(
-      `| ${names[p]} | ${seed} | ${r.end === "demoEnd" ? "終幕まで到達" : r.end === "gameOver" ? `敗北（${r.reason}）` : `行き詰まり（${r.reason}）`} | ${r.days} | ${r.battles} | ${r.path.join("→")} |`,
+      `| ${names[p]} | ${seed} | ${r.end === "demoEnd" ? (r.shellless ? "殻を失って峠を越えた" : "殻を連れて峠を越えた") : r.end === "gameOver" ? `敗北（${r.reason}）` : `行き詰まり（${r.reason}）`} | ${r.days} | ${r.battles} | ${r.path.join("→")} |`,
     );
     await page.waitForTimeout(200);
   }

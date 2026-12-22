@@ -482,3 +482,13 @@ function chooseEnemyCommand(b: Battle, u: Unit): Command | null {
 export function anyBlocking(b: Battle, x: number, y: number) {
   return BLOCKS[terrainAt(b, x, y)];
 }
+
+export function onlyFootLeft(b: Battle): boolean {
+  const allies = b.units.filter((u) => u.side === "ally" && u.state === "active");
+  return allies.length > 0 && allies.every((u) => u.foot);
+}
+
+export function retreatOnFoot(b: Battle) {
+  let g = 0;
+  while (b.phase === "ally" && onlyFootLeft(b) && g++ < 60) runAllyTurn(b, "cautious");
+}

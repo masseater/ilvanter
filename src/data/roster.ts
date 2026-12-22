@@ -23,6 +23,14 @@ export const RANK_TRAITS: PilotTrait[][] = [
   ["swift", "scavenger"],
 ];
 
+const TRAIT_POOL: PilotTrait[] = ["marksman", "steady", "swift", "scavenger", "sturdy"];
+
+export function rankOptions(p: Pilot): PilotTrait[] {
+  const first = (RANK_TRAITS[Math.min(p.rank - 2, RANK_TRAITS.length - 1)] ?? []).filter((t) => !p.traits.includes(t));
+  for (const t of TRAIT_POOL) if (first.length < 2 && !p.traits.includes(t) && !first.includes(t)) first.push(t);
+  return first;
+}
+
 export type FrameTemplate = { id: string; name: string; parts: Partial<Record<Slot, string>> };
 
 export const START_FRAMES: FrameTemplate[] = [

@@ -42,6 +42,14 @@ export class BattleView {
   ox = 0;
   oy = 0;
   dpr = 1;
+  rot = false;
+  panY = 0;
+  panMax = 0;
+  private panTarget = 0;
+  private oy0 = 0;
+  private avail = 0;
+  private bw = 1;
+  private bh = 1;
   private terrainCache: HTMLCanvasElement | null = null;
   private cacheKey = "";
 
@@ -58,25 +66,76 @@ export class BattleView {
     this.canvas.style.height = `${h}px`;
   }
 
-  layout(b: Battle, w: number, h: number, top: number, bottom: number, side: number) {
-    const ts = Math.floor(Math.min((w - side * 2 - 40) / b.w, (h - top - bottom - 30) / b.h));
+  layout(b: Battle, w: number, h: number, top: number, bottom: number, side: number, rot = false) {
+    this.rot = rot;
+    this.bw = b.w;
+    this.bh = b.h;
+    const cols = rot ? b.h : b.w;
+    const rows = rot ? b.w : b.h;
+    const padX = side * 2 + 40;
+    const padY = 30;
+    if (rot) {
+      const avail = h - top - bottom - padY;
+      const fitW = Math.floor((w - 76) / cols);
+      this.ts = Math.min(60, fitW, Math.max(30, Math.floor(avail / rows)));
+      this.ox = Math.round(26 + (w - 76 - this.ts * cols) / 2);
+      this.avail = avail;
+      this.panMax = Math.max(0, this.ts * rows - avail);
+      this.oy0 = this.panMax > 0 ? top + padY / 2 : Math.round(top + (h - top - bottom - this.ts * rows) / 2);
+      this.setPan(this.panY);
+      return;
+    }
+    this.panMax = 0;
+    this.panY = 0;
+    const ts = Math.floor(Math.min((w - padX) / cols, (h - top - bottom - padY) / rows));
     this.ts = Math.max(30, Math.min(76, ts));
-    this.ox = Math.round((w - this.ts * b.w) / 2);
-    this.oy = Math.round(top + (h - top - bottom - this.ts * b.h) / 2);
+    this.ox = Math.round((w - this.ts * cols) / 2);
+    this.oy = Math.round(top + (h - top - bottom - this.ts * rows) / 2);
+  }
+
+  setPan(v: number) {
+    this.panY = Math.min(this.panMax, Math.max(0, v));
+    this.panTarget = this.panY;
+    this.oy = this.oy0 - this.panY;
+  }
+
+  follow(x: number) {
+    if (!this.rot || this.panMax <= 0) return;
+    const sy = (this.bw - x - 0.5) * this.ts;
+    const m = this.ts * 1.6;
+    let t = this.panTarget;
+    if (sy - t < m) t = sy - m;
+    if (sy - t > this.avail - m) t = sy - this.avail + m;
+    this.panTarget = Math.min(this.panMax, Math.max(0, t));
   }
 
   tileAt(px: number, py: number): { x: number; y: number } | null {
+    if (this.rot) {
+      const ly = px - this.ox;
+      const lx = this.bw * this.ts - (py - this.oy);
+      return { x: Math.floor(lx / this.ts), y: Math.floor(ly / this.ts) };
+    }
     const x = Math.floor((px - this.ox) / this.ts);
     const y = Math.floor((py - this.oy) / this.ts);
     return { x, y };
   }
 
   center(x: number, y: number) {
+    if (this.rot) return { x: this.ox + (y + 0.5) * this.ts, y: this.oy + (this.bw - x - 0.5) * this.ts };
     return { x: this.ox + (x + 0.5) * this.ts, y: this.oy + (y + 0.5) * this.ts };
   }
 
+  private upright(g: CanvasRenderingContext2D, x: number, y: number, fn: (x: number, y: number) => void) {
+    if (!this.rot) return fn(x, y);
+    g.save();
+    g.translate(x, y);
+    g.rotate(Math.PI / 2);
+    fn(0, 0);
+    g.restore();
+  }
+
   private buildTerrain(b: Battle, terrain: Terrain[]) {
-    const key = `${this.ts}|${this.dpr}|${terrain.join("")}|${b.w}x${b.h}`;
+    const key = `${this.ts}|${this.dpr}|${this.rot}|${terrain.join("")}|${b.w}x${b.h}`;
     if (key === this.cacheKey && this.terrainCache) return this.terrainCache;
     const ts = this.ts;
     const c = this.terrainCache ?? document.createElement("canvas");
@@ -186,18 +245,20 @@ export class BattleView {
     g.textAlign = "center";
     g.textBaseline = "middle";
     for (let x = 0; x < b.w; x++) {
-      g.fillText(LETTERS[x] ?? "", (x + 0.5) * ts, -16);
+      this.upright(g, (x + 0.5) * ts, -16, (tx, ty) => g.fillText(LETTERS[x] ?? "", tx, ty));
       g.beginPath();
       g.moveTo(x * ts, -6);
       g.lineTo(x * ts, -10);
       g.stroke();
     }
-    for (let y = 0; y < b.h; y++) g.fillText(String(y + 1), -18, (y + 0.5) * ts);
-    g.textAlign = "left";
-    g.font = `${Math.max(10, ts * 0.2)}px ${MINCHO}`;
-    g.fillText("西 ← 母脚", 0, b.h * ts + 18);
-    g.textAlign = "right";
-    g.fillText("潮 → 東", b.w * ts, b.h * ts + 18);
+    for (let y = 0; y < b.h; y++) this.upright(g, -18, (y + 0.5) * ts, (tx, ty) => g.fillText(String(y + 1), tx, ty));
+    if (!this.rot) {
+      g.textAlign = "left";
+      g.font = `${Math.max(10, ts * 0.2)}px ${MINCHO}`;
+      g.fillText("西 ← 母脚", 0, b.h * ts + 18);
+      g.textAlign = "right";
+      g.fillText("潮 → 東", b.w * ts, b.h * ts + 18);
+    }
     this.terrainCache = c;
     this.cacheKey = key;
     return c;
@@ -350,6 +411,11 @@ export class BattleView {
     const H = this.canvas.height / this.dpr;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     fillPaper(g, W, H);
+    if (this.panY !== this.panTarget) {
+      const d = this.panTarget - this.panY;
+      this.panY = Math.abs(d) < 0.5 ? this.panTarget : this.panY + d * 0.18;
+      this.oy = this.oy0 - this.panY;
+    }
     let sx = 0;
     let sy = 0;
     if (m.shake > 0) {
@@ -358,8 +424,34 @@ export class BattleView {
     }
     g.translate(sx, sy);
     const cache = this.buildTerrain(b, snap.terrain);
-    g.drawImage(cache, this.ox - 34, this.oy - 34, cache.width / this.dpr, cache.height / this.dpr);
+    if (this.rot) {
+      g.fillStyle = P.ink2;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      const lx = this.ox + b.h * ts + 22;
+      const label = (big: string, small: string, y: number, dir: 1 | -1) => {
+        g.font = `bold 15px ${MINCHO}`;
+        g.fillText(big, lx, y);
+        g.font = `11px ${MINCHO}`;
+        const chars = [...small];
+        chars.forEach((ch, i) => g.fillText(ch, lx, y + dir * (20 + (dir > 0 ? i : chars.length - 1 - i) * 13)));
+      };
+      label("東", "潮が来る", this.oy + ts * 0.5, 1);
+      label("西", "母脚へ", this.oy + (b.w - 0.5) * ts, -1);
+      if (this.panMax > 0) {
+        const vh = this.avail;
+        const th = Math.max(24, (vh * vh) / (vh + this.panMax));
+        g.fillStyle = "rgba(92,81,68,0.35)";
+        g.fillRect(W - 5, this.oy0 + ((vh - th) * this.panY) / this.panMax, 3, th);
+        g.fillStyle = P.ink2;
+      }
+    }
     g.translate(this.ox, this.oy);
+    if (this.rot) {
+      g.translate(0, b.w * ts);
+      g.rotate(-Math.PI / 2);
+    }
+    g.drawImage(cache, -34, -34, cache.width / this.dpr, cache.height / this.dpr);
 
     if (m.reach) {
       g.fillStyle = P.ochreWash;
@@ -439,7 +531,7 @@ export class BattleView {
         g.fillStyle = P.red;
         g.font = `bold ${ts * 0.32}px ${MINCHO}`;
         g.textAlign = "center";
-        g.fillText("呑", lx, ly - ts * 0.35);
+        this.upright(g, lx, ly, (tx, ty) => g.fillText("呑", tx, ty - ts * 0.35));
       }
     }
 
@@ -503,7 +595,7 @@ export class BattleView {
           g.arc(cx, cy, ts * 0.17, 0, Math.PI * 2);
           g.fill();
           g.fillStyle = k === 0 ? "#33464d" : "rgba(51,70,77,0.75)";
-          g.fillText(String(k + 1), cx, cy + 1);
+          this.upright(g, cx, cy, (tx, ty) => g.fillText(String(k + 1), tx, ty + 1));
         }
       }
     }
@@ -571,12 +663,16 @@ export class BattleView {
     g.font = `700 ${Math.max(10, ts * 0.19)}px ${GOTHIC}`;
     const tw = g.measureText(tag).width + 6;
     const th = Math.max(13, ts * 0.25);
-    g.fillStyle = kinds.has("person") ? P.red : P.ochre;
-    g.fillRect(L + ts - tw - 2, T + ts - th - 2, tw, th);
-    g.fillStyle = "#f6f1e2";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(tag, L + ts - tw / 2 - 2, T + ts - th / 2 - 1);
+    const tagX = this.rot ? L + ts - th / 2 - 2 : L + ts - tw / 2 - 2;
+    const tagY = this.rot ? T + ts - tw / 2 - 2 : T + ts - th / 2 - 1;
+    this.upright(g, tagX, tagY, (tx, ty) => {
+      g.fillStyle = kinds.has("person") ? P.red : P.ochre;
+      g.fillRect(tx - tw / 2, ty - th / 2, tw, th);
+      g.fillStyle = "#f6f1e2";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(tag, tx, ty + 0.5);
+    });
     g.lineWidth = 1.3;
     if (kinds.has("person")) {
       g.strokeStyle = P.red;
@@ -723,6 +819,12 @@ export class BattleView {
       g.restore();
     }
     drawFrame(g, u.parts, styleFor(u.side, u.ai), X, Y, u.ai === "boss" ? R * 1.3 : R, face, now);
+    this.upright(g, X, Y, (X, Y) => this.drawUnitMarks(u, X, Y));
+  }
+
+  private drawUnitMarks(u: Unit, X: number, Y: number) {
+    const g = this.g;
+    const ts = this.ts;
     const core = u.parts.core;
     if (core) {
       const max = coreMax(u);
@@ -818,17 +920,18 @@ export class BattleView {
           break;
         }
         case "text": {
-          const x = (f.x + 0.5) * ts;
-          const y = (f.y + 0.5) * ts - ts * 0.4 - t * ts * 0.5;
           g.globalAlpha = Math.min(1, (1 - t) * 2);
           g.font = `bold ${f.size}px ${MINCHO}`;
           g.textAlign = "center";
           g.textBaseline = "middle";
           g.lineWidth = 4;
           g.strokeStyle = P.paper;
-          g.strokeText(f.text, x, y);
-          g.fillStyle = f.color;
-          g.fillText(f.text, x, y);
+          this.upright(g, (f.x + 0.5) * ts, (f.y + 0.5) * ts, (x, y0) => {
+            const y = y0 - ts * 0.4 - t * ts * 0.5;
+            g.strokeText(f.text, x, y);
+            g.fillStyle = f.color;
+            g.fillText(f.text, x, y);
+          });
           g.globalAlpha = 1;
           break;
         }

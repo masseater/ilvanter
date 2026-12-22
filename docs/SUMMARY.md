@@ -23,4 +23,5 @@
   - [遊ぶ時間の見積もり](evidence/playtime.md)
   - [評価役の試遊 1回目](evidence/review-1.md)
   - [評価役の試遊 2回目](evidence/review-2.md)
+  - [評価役の試遊 3回目](evidence/review-3.md)
 - [弱い点](weaknesses.md)

@@ -20,6 +20,7 @@ export type Cond =
   | { relic: string }
   | { scrap: number }
   | { alive: string }
+  | { lostPilot: true }
   | { visited: string }
   | { day: number }
   | { provisions: number }
@@ -108,6 +109,7 @@ export function test(c: Campaign, cond: Cond): boolean {
   if ("relic" in cond) return c.relics.includes(cond.relic);
   if ("scrap" in cond) return c.res.scrap >= cond.scrap;
   if ("alive" in cond) return !!c.pilots[cond.alive]?.alive;
+  if ("lostPilot" in cond) return Object.values(c.pilots).some((p) => !p.alive);
   if ("visited" in cond) return c.visited.includes(cond.visited);
   if ("day" in cond) return c.day >= cond.day;
   if ("provisions" in cond) return c.res.provisions >= cond.provisions;
@@ -115,7 +117,7 @@ export function test(c: Campaign, cond: Cond): boolean {
   if ("spare" in cond) return spareParts(c).length > 0;
   if ("damaged" in cond) {
     const m = mountedUids(c);
-    return c.parts.some((p) => m.has(p.uid) && p.hp < part(p.def).armor);
+    return c.parts.some((p) => m.has(p.uid) && p.hp > 0 && p.hp < part(p.def).armor);
   }
   if ("all" in cond) return cond.all.every((x) => test(c, x));
   return cond.any.some((x) => test(c, x));
@@ -140,7 +142,7 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
   if (e.crew) c.flags.crew = Number(c.flags.crew ?? 0) + e.crew;
   if (e.repairAll) {
     const m = mountedUids(c);
-    for (const p of c.parts) if (m.has(p.uid)) p.hp = part(p.def).armor;
+    for (const p of c.parts) if (m.has(p.uid) && p.hp > 0) p.hp = part(p.def).armor;
   }
   if (e.scrapHeaviest || e.dropHeaviest) {
     const heavy = spareParts(c).sort((a, b) => part(b.def).weight - part(a.def).weight)[0];

@@ -2,6 +2,7 @@ import { audio } from "../../audio/audio.ts";
 import {
   canTravel,
   crewRepair,
+  fmtDays,
   deployable,
   frameStats,
   operable,
@@ -37,7 +38,7 @@ const KIND_MARK: Record<RouteNode["kind"], string> = {
 function arrivalMargin(c: Campaign, to: string) {
   const days = travelDays(c, to);
   const tideAfter = c.tide + days * tidePerDay(c);
-  return { days, margin: Math.floor((node(to).x - tideAfter) / tidePerDay(c)) };
+  return { days, margin: (node(to).x - tideAfter) / tidePerDay(c) };
 }
 
 export function routeScreen(app: App): Screen {
@@ -48,12 +49,30 @@ export function routeScreen(app: App): Screen {
   let topEl: HTMLElement;
   const X0 = -2.2;
   const X1 = 7.4;
+  const UNIT = 92;
+  const NX0 = Math.min(c.tide, node(c.node).x) - 0.55;
+  let scrollY = -1;
+  const mapBox = () => {
+    const top = topEl ? topEl.getBoundingClientRect().bottom : 120;
+    const bottom = side ? side.getBoundingClientRect().top : app.h - 150;
+    return { top, bottom };
+  };
+  const maxScroll = () => {
+    const { top, bottom } = mapBox();
+    return Math.max(0, UNIT * (X1 - NX0) + 40 - (bottom - top));
+  };
+  const clampScroll = (v: number) => Math.min(maxScroll(), Math.max(0, v));
   const tideX = (t: number) => {
+    if (app.narrow) {
+      if (scrollY < 0) scrollY = clampScroll(UNIT * (node(c.node).x - NX0) - 90);
+      return mapBox().top + 30 + UNIT * (t - NX0) - scrollY;
+    }
     const left = 40;
     const right = app.w - 350;
     return right - ((right - left) * (t - X0)) / (X1 - X0);
   };
   const pos = (n: RouteNode) => {
+    if (app.narrow) return { x: 58 + (app.w - 116) * n.y, y: tideX(n.x) };
     const topY = 160;
     const bottom = app.h - 90;
     return { x: tideX(n.x), y: topY + (bottom - topY) * n.y };
@@ -63,6 +82,23 @@ export function routeScreen(app: App): Screen {
   const renderSide = () => {
     const id = sel ?? hoverNode;
     const opts = options();
+    if (!id && app.narrow) {
+      side.replaceChildren(
+        h("p", { class: "muted" }, "黄の輪の場所を押すと、日数と潮の差が出る。"),
+        h(
+          "button",
+          {
+            class: "btn",
+            onclick: () => {
+              backToHub(c);
+              app.sync();
+            },
+          },
+          "甲板へ戻る",
+        ),
+      );
+      return;
+    }
     if (!id) {
       side.replaceChildren(
         h("h2", null, "行路"),
@@ -83,7 +119,7 @@ export function routeScreen(app: App): Screen {
                 },
               },
               h("b", null, n.label),
-              h("small", null, `${days}日　着いた時、潮まであと${Math.max(0, margin)}日`),
+              h("small", null, margin < 0 ? `${days}日　着く前に潮に追いつかれる` : `${days}日　着いた時、潮まであと${fmtDays(margin)}日`),
             );
           }),
         ),
@@ -119,7 +155,7 @@ export function routeScreen(app: App): Screen {
               h("dt", null, "糧"),
               h("dd", null, `${c.res.provisions} → ${Math.max(0, c.res.provisions - days * Math.ceil(c.res.people / 10))}`),
               h("dt", null, "着いた時の潮"),
-              h("dd", { class: margin <= 1 ? "bad" : "" }, margin < 0 ? "追いつかれる" : `あと${margin}日`),
+              h("dd", { class: margin <= 1 ? "bad" : "" }, margin < 0 ? "追いつかれる" : `あと${fmtDays(margin)}日`),
             )
           : h("p", { class: "muted" }, id === c.node ? "今いる場所" : c.visited.includes(id) ? "通ってきた場所" : "ここからは行けない"),
         m && reachable ? h("p", { class: "note" }, "戦いがある。") : null,
@@ -157,7 +193,7 @@ export function routeScreen(app: App): Screen {
     for (const n of ROUTE) {
       if (n.secret && c.cycle < 2) continue;
       const p = pos(n);
-      if (Math.hypot(p.x - x, p.y - y) < 26) return n.id;
+      if (Math.hypot(p.x - x, p.y - y) < (app.narrow ? 30 : 26)) return n.id;
     }
     return null;
   };
@@ -177,13 +213,33 @@ export function routeScreen(app: App): Screen {
           if (!sel) renderSide();
         }
       });
-      hit.addEventListener("pointerdown", (e) => {
+      let drag: { y: number; s: number; moved: boolean } | null = null;
+      const pick = (e: PointerEvent) => {
         const id = hitNode(e.clientX, e.clientY);
         if (id) {
           sel = id;
           audio.play("click");
           renderSide();
         }
+      };
+      hit.addEventListener("pointerdown", (e) => {
+        if (!app.narrow) return pick(e);
+        drag = { y: e.clientY, s: scrollY, moved: false };
+        hit.setPointerCapture(e.pointerId);
+      });
+      hit.addEventListener("pointermove", (e) => {
+        if (!drag) return;
+        if (Math.abs(e.clientY - drag.y) > 8) drag.moved = true;
+        if (drag.moved) scrollY = clampScroll(drag.s - (e.clientY - drag.y));
+      });
+      const up = (e: PointerEvent) => {
+        if (drag && !drag.moved) pick(e);
+        drag = null;
+      };
+      hit.addEventListener("pointerup", up);
+      hit.addEventListener("pointercancel", () => (drag = null));
+      hit.addEventListener("wheel", (e) => {
+        if (app.narrow) scrollY = clampScroll(scrollY + e.deltaY);
       });
       el.append(hit, topEl, side);
       renderSide();
@@ -202,14 +258,27 @@ export function routeScreen(app: App): Screen {
         }
         g.stroke();
       }
+      g.save();
+      if (app.narrow) {
+        const { top, bottom } = mapBox();
+        g.beginPath();
+        g.rect(0, top, app.w, bottom - top);
+        g.clip();
+      }
       const tx = tideX(c.tide);
       const nextTx = tideX(c.tide + tidePerDay(c));
       g.save();
       g.fillStyle = P.tide;
       g.beginPath();
-      g.moveTo(app.w, 0);
-      for (let y = 0; y <= app.h; y += 12) g.lineTo(tx + Math.sin(y * 0.03 + now * 0.5) * 5 + hash2(y, 1) * 8, y);
-      g.lineTo(app.w, app.h);
+      if (app.narrow) {
+        g.moveTo(0, 0);
+        for (let x = 0; x <= app.w; x += 12) g.lineTo(x, tx + Math.sin(x * 0.03 + now * 0.5) * 5 + hash2(x, 1) * 8);
+        g.lineTo(app.w, 0);
+      } else {
+        g.moveTo(app.w, 0);
+        for (let y = 0; y <= app.h; y += 12) g.lineTo(tx + Math.sin(y * 0.03 + now * 0.5) * 5 + hash2(y, 1) * 8, y);
+        g.lineTo(app.w, app.h);
+      }
       g.closePath();
       g.fill();
       g.strokeStyle = P.tideEdge;
@@ -217,12 +286,14 @@ export function routeScreen(app: App): Screen {
       g.stroke();
       g.strokeStyle = P.tideHatch;
       g.lineWidth = 1;
-      hatch(g, nextTx, 100, tx - nextTx, app.h - 100, 8, -Math.PI / 4);
+      if (app.narrow) hatch(g, 0, tx, app.w, nextTx - tx, 8, -Math.PI / 4);
+      else hatch(g, nextTx, 100, tx - nextTx, app.h - 100, 8, -Math.PI / 4);
       g.restore();
       g.fillStyle = P.ink2;
       g.font = `13px ${GOTHIC}`;
       g.textAlign = "left";
-      g.fillText("潮　斜線は明日の潮", Math.min(app.w - 500, nextTx - 150), 108);
+      if (app.narrow) g.fillText("潮　斜線は明日の潮", 12, Math.max(tx, nextTx) + 18);
+      else g.fillText("潮　斜線は明日の潮", Math.min(app.w - 500, nextTx - 150), 108);
 
       const opts = options();
       for (const n of ROUTE) {
@@ -238,8 +309,13 @@ export function routeScreen(app: App): Screen {
           g.setLineDash(travelled ? [] : [6, 6]);
           g.beginPath();
           g.moveTo(a.x, a.y);
-          const mx = (a.x + z.x) / 2;
-          g.bezierCurveTo(mx, a.y, mx, z.y, z.x, z.y);
+          if (app.narrow) {
+            const my = (a.y + z.y) / 2;
+            g.bezierCurveTo(a.x, my, z.x, my, z.x, z.y);
+          } else {
+            const mx = (a.x + z.x) / 2;
+            g.bezierCurveTo(mx, a.y, mx, z.y, z.x, z.y);
+          }
           g.stroke();
         }
       }
@@ -289,7 +365,19 @@ export function routeScreen(app: App): Screen {
       g.fillStyle = P.ink2;
       g.font = `14px ${MINCHO}`;
       g.textAlign = "left";
-      g.fillText("← 西　塩の森", 24, app.h - 24);
+      if (app.narrow) {
+        g.textAlign = "center";
+        g.fillText("↓ 西　塩の森", app.w / 2, tideX(X1) + 6);
+        const { top, bottom } = mapBox();
+        const ms = maxScroll();
+        if (ms > 0) {
+          const vh = bottom - top;
+          const th = Math.max(30, (vh * vh) / (vh + ms));
+          g.fillStyle = "rgba(92,81,68,0.35)";
+          g.fillRect(app.w - 5, top + ((vh - th) * scrollY) / ms, 3, th);
+        }
+      } else g.fillText("← 西　塩の森", 24, app.h - 24);
+      g.restore();
     },
     key(_e, a) {
       if (a === "cancel") {
@@ -307,11 +395,11 @@ export function routeScreen(app: App): Screen {
   };
 }
 
-function drawMissionPreview(cv: HTMLCanvasElement, missionId: string) {
+function drawMissionPreview(cv: HTMLCanvasElement, missionId: string, maxW = 420) {
   const m = mission(missionId);
   const w = m.map[0]!.length;
   const hh = m.map.length;
-  const ts = Math.floor(Math.min(420 / w, 260 / hh));
+  const ts = Math.floor(Math.min(maxW / w, 260 / hh));
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   cv.width = w * ts * dpr;
   cv.height = hh * ts * dpr;
@@ -451,7 +539,7 @@ export function deployScreen(app: App): Screen {
     mount(_app, el) {
       el.className = "deploy-screen";
       const cv = document.createElement("canvas");
-      drawMissionPreview(cv, mid);
+      drawMissionPreview(cv, mid, Math.min(420, app.w - 32));
       list = h("div", { class: "deploy-list" });
       go = h(
         "button",
@@ -557,6 +645,13 @@ export function resultScreen(app: App): Screen {
                     r.brought.map((x) => h("li", null, x)),
                   )
                 : h("p", { class: "muted" }, "なし"),
+              r.recovered?.length
+                ? h(
+                    "p",
+                    { class: "muted recovered" },
+                    `回収班が倒れた殻から${r.recovered.join("、")}を引き揚げた。どれも壊れて戻るので、使うには甲板で資材を払って直す。`,
+                  )
+                : null,
             ),
             h(
               "div",
@@ -628,7 +723,7 @@ export function demoEndScreen(app: App): Screen {
     c.flags.cleared_recorded = true;
     app.meta.cleared++;
     app.meta.bestDays = app.meta.bestDays === null ? c.day : Math.min(app.meta.bestDays, c.day);
-    const ending = c.flags.saved_eda ? "eda" : c.flags.serpent_down ? "serpent" : "escape";
+    const ending = c.flags.pass_failed ? "shellless" : c.flags.saved_eda ? "eda" : c.flags.serpent_down ? "serpent" : "escape";
     if (!app.meta.endings.includes(ending)) app.meta.endings.push(ending);
     app.persistMeta();
   }
@@ -648,7 +743,10 @@ export function demoEndScreen(app: App): Screen {
           "section",
           { class: "end-card" },
           h("p", { class: "kicker" }, "第一章　渡り"),
-          h("h1", null, "了"),
+          h("h1", null, c.flags.pass_failed ? "了　殻を失った渡り" : "了"),
+          c.flags.pass_failed
+            ? h("p", { class: "reason" }, "塩の峠で殻を一機も連れ帰れなかった。母脚は越えたが、守る殻の無い渡りになった。")
+            : null,
           h(
             "dl",
             null,

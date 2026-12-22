@@ -3,7 +3,7 @@ import { newCampaign, type Campaign } from "../core/campaign.ts";
 import { readMeta, readSave, writeMeta, writeSave, type KV, type Meta, type SaveSlot } from "../core/save.ts";
 import { paperDataUrl } from "../render/paper.ts";
 import { h } from "./dom.ts";
-import { actionFor, loadSettings, saveSettings, type Action, type Settings } from "./settings.ts";
+import { actionFor, keyLabel, loadSettings, saveSettings, type Action, type Settings } from "./settings.ts";
 
 export interface Screen {
   mood: Mood;
@@ -48,12 +48,15 @@ export class App {
   toastRoot: HTMLElement;
   w = 0;
   h = 0;
+  narrow = false;
+  touch = false;
   private last = 0;
   private stageKey = "";
   frameTimes: number[] = [];
   keyCapture: ((code: string) => void) | null = null;
   held = new Set<Action>();
   debugTile: ((x: number, y: number) => { x: number; y: number }) | null = null;
+  debugPan: (() => number) | null = null;
 
   constructor() {
     let kv: KV;
@@ -74,6 +77,8 @@ export class App {
     document.documentElement.style.setProperty("--paper-tex", `url(${paperDataUrl()})`);
     this.applyAudio();
     window.addEventListener("resize", () => this.onResize());
+    window.visualViewport?.addEventListener("resize", () => this.onResize());
+    document.addEventListener("gesturestart", (e) => e.preventDefault());
     window.addEventListener("keydown", (e) => this.onKey(e));
     window.addEventListener("keyup", (e) => {
       const a = actionFor(this.settings, e.code);
@@ -103,6 +108,12 @@ export class App {
   onResize() {
     this.w = window.innerWidth;
     this.h = window.innerHeight;
+    this.touch = window.matchMedia("(pointer: coarse)").matches;
+    this.narrow = this.w < 820;
+    const cl = document.body.classList;
+    cl.toggle("narrow", this.narrow);
+    cl.toggle("touch", this.touch);
+    cl.toggle("landscape-phone", this.touch && this.w > this.h && this.h < 500);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(this.w * dpr);
     this.canvas.height = Math.round(this.h * dpr);
@@ -144,6 +155,10 @@ export class App {
     this.overlay = null;
     this.overlayRoot.replaceChildren();
     this.overlayRoot.classList.remove("open");
+  }
+
+  key(a: Action): string {
+    return this.touch ? "" : ` ${keyLabel(this.settings.keys[a])}`;
   }
 
   toast(text: string, tone: "info" | "warn" = "info") {
@@ -245,7 +260,7 @@ export class App {
   }
 
   get animScale() {
-    const base = [1, 1.7, 3][this.settings.animSpeed - 1] ?? 1;
+    const base = [1.35, 2, 3.2][this.settings.animSpeed - 1] ?? 1.35;
     return this.held.has("fast") ? base * 3 : base;
   }
 

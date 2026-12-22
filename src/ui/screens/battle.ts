@@ -15,6 +15,7 @@ import {
   pathTo,
   pickupsNear,
   reachable,
+  setRecordEvents,
   snapshot,
   targetableSlots,
   tideForecast,
@@ -23,6 +24,7 @@ import {
   type Reach,
 } from "../../core/battle.ts";
 import { endBattle } from "../../core/flow.ts";
+import { onlyFootLeft, retreatOnFoot } from "../../core/ai.ts";
 import { cheb, idx, inside, lineOfSight, terrainAt } from "../../core/grid.ts";
 import {
   SLOTS,
@@ -90,9 +92,14 @@ export function battleScreen(app: App): Screen {
   let now = 0;
   const shownHints = new Set<string>();
   let endShown = false;
+  let pendingMove: { x: number; y: number } | null = null;
+  let legendOpen = false;
+  let sheetOpen = false;
 
   let top: HTMLElement;
   let left: HTMLElement;
+  let leftcol: HTMLElement;
+  let root: HTMLElement;
   let right: HTMLElement;
   let actions: HTMLElement;
   let hintEl: HTMLElement;
@@ -155,6 +162,8 @@ export function battleScreen(app: App): Screen {
     selected = id;
     mode = { k: "idle" };
     if (id) audio.play("click");
+    const su = id ? b.units.find((u) => u.id === id) : undefined;
+    if (su) view.follow(su.x);
     refreshReach();
     refreshUi();
   };
@@ -255,7 +264,23 @@ export function battleScreen(app: App): Screen {
     );
   };
 
-  type Act = { id: Action | "endTurn"; label: string; on: () => void; enabled: boolean; why?: string };
+  type Act = { id: Action | "endTurn" | "retreat"; label: string; on: () => void; enabled: boolean; why?: string };
+
+  const retreat = () => {
+    if (busy()) return;
+    setRecordEvents(false);
+    try {
+      retreatOnFoot(b);
+    } finally {
+      setRecordEvents(true);
+    }
+    b.events.length = 0;
+    undoSnap = null;
+    disp = snapshot(b);
+    front = [...disp.front];
+    mode = { k: "idle" };
+    onIdle();
+  };
 
   const actionsFor = (u: Unit | undefined): Act[] => {
     const out: Act[] = [];
@@ -337,14 +362,15 @@ export function battleScreen(app: App): Screen {
           on: () => openDrop(u),
         });
     }
-    if (undoSnap) out.push({ id: "undo", label: "歩きを戻す", enabled: true, on: () => undoMove() });
+    if (onlyFootLeft(b)) out.push({ id: "retreat", label: "退く", enabled: true, on: () => retreat() });
+    if (undoSnap) out.push({ id: "undo", label: app.narrow ? "戻す" : "歩きを戻す", enabled: true, on: () => undoMove() });
     out.push({ id: "endTurn", label: "番を終える", enabled: true, on: () => endTurn() });
     return out;
   };
 
   const endTurn = () => {
     if (busy()) return;
-    const idle = activeAllies().filter((u) => u.ap > 0 && !u.foot);
+    const idle = activeAllies().filter((u) => u.ap >= 2 && !u.moved && !u.foot);
     if (idle.length && !dialog.classList.contains("confirm-end") && idle.length === activeAllies().length) {
       openDialog(
         "confirm-end",
@@ -662,6 +688,7 @@ export function battleScreen(app: App): Screen {
       h(
         "div",
         { class: "stats" },
+        u.parts.core ? h("span", { class: "core-hp" }, `胴 ${Math.max(0, u.parts.core.hp)}/${part(u.parts.core.def).armor}`) : null,
         h("span", null, `歩み ${moveRange(b, u)}`),
         enemy ? null : h("span", { class: ld * 2 > cap ? "warn" : "" }, `積載 ${ld}/${cap}`),
         enemy ? null : h("span", null, `行動 ${"●".repeat(u.ap)}${"○".repeat(Math.max(0, 2 - u.ap))}`),
@@ -748,7 +775,9 @@ export function battleScreen(app: App): Screen {
       h(
         "p",
         { class: "muted" },
-        `撃つと${u.name}の行動は残り${u.ap}つとも尽きる。数字キーか行を押して撃つ。［${keyLabel(app.settings.keys.attack)}］で次の的、［${keyLabel(app.settings.keys.cancel)}］で戻る。`,
+        app.touch
+          ? `撃つと${u.name}の行動は残り${u.ap}つとも尽きる。行を押して撃つ。もう一度［撃つ］で次の的。`
+          : `撃つと${u.name}の行動は残り${u.ap}つとも尽きる。数字キーか行を押して撃つ。［${keyLabel(app.settings.keys.attack)}］で次の的、［${keyLabel(app.settings.keys.cancel)}］で戻る。`,
       ),
     );
   };
@@ -768,7 +797,7 @@ export function battleScreen(app: App): Screen {
   const tideLater = () => {
     for (let k = 1; k < forecast.length; k++)
       if (forecast[k]!.some((f, y) => f < forecast[0]![y]!)) return `この番は動かない。第${b.turn + k}番の終わりに進む`;
-    return "しばらく動かない";
+    return `この番は動かない。第${b.turn + forecast.length}番の終わりまで進まない`;
   };
 
   const tideTurnsAt = (x: number, y: number) => {
@@ -786,25 +815,36 @@ export function battleScreen(app: App): Screen {
       const carrying = allies.find((u) => u.cargo.some((i) => i.kind === "person"));
       if (!sel) return { id: "t-select", text: "自分の殻を押して選ぶ", tile: allies[0] };
       if (mode.k === "target") return { id: "t-aim", text: "狙う部位を選ぶ。胴を壊せば倒れる。数字は当たる見込み" };
-      if (roku && sel.ap > 0 && !sel.foot) {
+      if (roku && sel.ap > 0 && !sel.foot && !carrying) {
         if (adjacentOrSame(sel.x, sel.y, roku.x, roku.y))
-          return { id: "t-pick", text: `［拾う ${keyLabel(app.settings.keys.pickup)}］で作業員を積む`, tile: roku };
-        return { id: "t-move", text: "黄の升を押すとそこまで歩く。朱の丸の作業員の隣へ", tile: roku };
+          return { id: "t-pick", text: `［拾う${app.key("pickup")}］で作業員を積む`, tile: roku };
+        return {
+          id: "t-move",
+          text: app.touch
+            ? "黄の升を押すと道筋が出る。同じ升をもう一度押すと歩く。朱の作業員の隣へ"
+            : "黄の升を押すとそこまで歩く。朱の丸の作業員の隣へ",
+          tile: roku,
+        };
       }
       if (carrying) {
         const ex = onExtract(b, carrying);
         return {
           id: "t-extract",
-          text: ex ? `［離脱 ${keyLabel(app.settings.keys.extract)}］で母脚へ戻る` : "西の端、朱の破線の升まで下がる",
+          text: ex
+            ? `［離脱${app.key("extract")}］で母脚へ戻る`
+            : app.narrow
+              ? "盤の下の端、朱の破線の升まで下がる"
+              : "西の端、朱の破線の升まで下がる",
           tile: ex ? carrying : { x: 0, y: carrying.y },
         };
       }
       if (sel.ap > 0 && attackables(sel).length) return { id: "t-attack", text: "赤い括弧の敵を押すと、狙う部位を選べる" };
       if (allies.every((u) => u.ap === 0))
-        return { id: "t-end", text: `［番を終える ${keyLabel(app.settings.keys.endTurn)}］。1の付いた升は、この番の終わりに潮に呑まれる` };
+        return { id: "t-end", text: `［番を終える${app.key("endTurn")}］。1の付いた升は、この番の終わりに潮に呑まれる` };
     }
+    if (onlyFootLeft(b)) return { id: "retreat", text: "動ける殻はもう無い。［退く］で徒歩の者を西へ歩かせ、戦いを畳む" };
     if (allies.some((u) => u.foot) && !seen("foot"))
-      return { id: "foot", text: `殻を失った乗り手は歩いて逃げられる。隣の僚機で［背負う ${keyLabel(app.settings.keys.carry)}］` };
+      return { id: "foot", text: `殻を失った乗り手は歩いて逃げられる。隣の僚機で［背負う${app.key("carry")}］` };
     if (b.pickups.some((p) => p.items.some((i) => i.kind === "part")) && !seen("wreck"))
       return { id: "wreck", text: "倒した殻の残骸は、壊れていない部位を持ち帰れる。荷が重いほど歩みは落ちる" };
     if (b.units.some((u) => u.side === "enemy" && u.state === "active" && u.ai === "boss") && !seen("boss"))
@@ -851,8 +891,22 @@ export function battleScreen(app: App): Screen {
           return parts.length ? h("small", null, `残して帰れば、${parts.join("。")}`) : null;
         })(),
       ),
-      h("button", { class: "corner-menu", onclick: () => app.openMenu() }, "記録・設定"),
+      app.narrow
+        ? h(
+            "button",
+            {
+              class: `legend-toggle ${legendOpen ? "on" : ""}`,
+              onclick: () => {
+                legendOpen = !legendOpen;
+                refreshUi();
+              },
+            },
+            "読み方",
+          )
+        : "",
+      h("button", { class: "corner-menu", onclick: () => app.openMenu() }, app.narrow ? "記録" : "記録・設定"),
     );
+    left.classList.toggle("open", sheetOpen);
     left.replaceChildren(u ? unitSheet(u) : h("section", { class: "sheet empty" }, h("p", { class: "muted" }, "自分の殻を押して選ぶ。")));
     const hoverUnit = hover ? disp.units.find((x) => x.state === "active" && x.x === hover!.x && x.y === hover!.y) : undefined;
     const hoverPick = hover ? b.pickups.find((p) => p.x === hover!.x && p.y === hover!.y) : undefined;
@@ -864,7 +918,9 @@ export function battleScreen(app: App): Screen {
     else if (mode.k === "pull")
       right.replaceChildren(h("section", { class: "sheet" }, h("p", null, "引き寄せる荷を押す。2〜4升先、見通せる荷だけ。")));
     else if (mode.k === "mend") right.replaceChildren(h("section", { class: "sheet" }, h("p", null, "継ぐ僚機を押す。")));
-    else right.replaceChildren(legend());
+    else if (!app.narrow || legendOpen) right.replaceChildren(legend());
+    else right.replaceChildren();
+    right.classList.toggle("on", right.childElementCount > 0);
     const acts = busy() ? [] : actionsFor(u);
     actions.replaceChildren(
       ...acts.map((a) =>
@@ -883,7 +939,7 @@ export function battleScreen(app: App): Screen {
               a.on();
             },
           },
-          h("span", { class: "keycap" }, keyLabel(app.settings.keys[a.id === "endTurn" ? "endTurn" : a.id])),
+          a.id === "retreat" ? null : h("span", { class: "keycap" }, keyLabel(app.settings.keys[a.id])),
           a.label,
         ),
       ),
@@ -988,6 +1044,13 @@ export function battleScreen(app: App): Screen {
     const sp = app.animScale;
     let dur = 0.3;
     const prev = disp;
+    if (view.rot) {
+      const id = "unit" in ev ? ev.unit : undefined;
+      const u = id ? (prev.units.find((x) => x.id === id) ?? ev.snap.units.find((x) => x.id === id)) : undefined;
+      const last = ev.t === "move" ? ev.path[ev.path.length - 1] : undefined;
+      if (last) view.follow(last.x);
+      else if (u) view.follow(u.x);
+    }
     switch (ev.t) {
       case "move":
         dur = (Math.max(1, ev.path.length - 1) * 0.12) / sp;
@@ -1231,6 +1294,10 @@ export function battleScreen(app: App): Screen {
   };
 
   const positionTip = (cx: number, cy: number) => {
+    if (app.narrow) {
+      tip.style.transform = "";
+      return;
+    }
     tip.style.transform = `translate(${Math.min(app.w - 260, cx + 18)}px, ${Math.min(app.h - 120, cy + 18)}px)`;
   };
 
@@ -1255,15 +1322,83 @@ export function battleScreen(app: App): Screen {
     const u = unit(selected);
     if (u && reach?.has(idx(b, x, y)) && !(u.x === x && u.y === y)) {
       const path = pathTo(b, reach, x, y);
-      lines.push(`ここまで歩く（${path.length - 1}升）`);
+      lines.push(
+        `ここまで歩く（${path.length - 1}升）${pendingMove && pendingMove.x === x && pendingMove.y === y ? "　もう一度押すと歩く" : ""}`,
+      );
     }
     tip.replaceChildren(h("b", null, `${String.fromCharCode(65 + x)}${y + 1}`), ...lines.map((l) => h("span", null, l)));
+    tip.classList.toggle("go", !!pendingMove);
     tip.classList.add("on");
     positionTip(cx, cy);
   };
 
+  const clearInspect = () => {
+    pendingMove = null;
+    hover = null;
+    tip.classList.remove("on");
+  };
+
+  const handleTap = (x: number, y: number) => {
+    if (mode.k === "dialog") return;
+    if (!inside(b, x, y)) {
+      clearInspect();
+      if (mode.k !== "idle") {
+        mode = { k: "idle" };
+        refreshReach();
+      }
+      refreshUi();
+      return;
+    }
+    const u = unit(selected);
+    const there = b.units.find((t) => t.state === "active" && t.x === x && t.y === y);
+    if (mode.k === "pull" || mode.k === "mend" || there?.side === "ally") {
+      clearInspect();
+      handleClick(x, y);
+      return;
+    }
+    if (there?.side === "enemy" && u && weapons(u).some((w) => canAttack(b, u, w.slot, there))) {
+      clearInspect();
+      startTarget(there);
+      return;
+    }
+    if (u && mode.k === "idle" && reach && reach.has(idx(b, x, y)) && !(x === u.x && y === u.y) && !there) {
+      if (pendingMove && pendingMove.x === x && pendingMove.y === y) {
+        clearInspect();
+        handleClick(x, y);
+        return;
+      }
+      pendingMove = { x, y };
+      hover = { x, y };
+      audio.play("hover");
+      updateTip(0, 0);
+      refreshUi();
+      return;
+    }
+    const pk = b.pickups.find((p) => p.x === x && p.y === y);
+    if (u && pk && adjacentOrSame(u.x, u.y, pk.x, pk.y) && u.ap >= 1 && !u.foot && mode.k === "idle") {
+      clearInspect();
+      handleClick(x, y);
+      return;
+    }
+    if (mode.k !== "idle") {
+      mode = { k: "idle" };
+      refreshReach();
+    }
+    pendingMove = null;
+    hover = { x, y };
+    updateTip(0, 0);
+    refreshUi();
+  };
+
+  let touch: { y: number; pan: number; moved: boolean; tap: boolean } | null = null;
   const onDown = (e: PointerEvent) => {
     if ((e.target as HTMLElement).id !== "bt-hit") return;
+    if (e.pointerType !== "mouse") {
+      if (busy()) app.held.add("fast");
+      touch = { y: e.clientY, pan: view.panY, moved: false, tap: !busy() };
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+      return;
+    }
     if (e.button === 2) {
       if (mode.k !== "idle") {
         mode = { k: "idle" };
@@ -1281,7 +1416,9 @@ export function battleScreen(app: App): Screen {
     mood: b.units.some((u) => u.ai === "boss") ? "boss" : "battle",
     mount(_app, el) {
       el.className = "battle-screen";
+      root = el;
       app.debugTile = (x, y) => view.center(x, y);
+      app.debugPan = () => view.panMax;
       top = h("header", { class: "bt-top" });
       left = h("aside", { class: "bt-left" });
       right = h("aside", { class: "bt-right" });
@@ -1292,13 +1429,40 @@ export function battleScreen(app: App): Screen {
       dialog = h("div", { class: "bt-dialog" });
       bannerEl = h("div", { class: "bt-banner" });
       const hit = h("div", { id: "bt-hit", class: "bt-hit", oncontextmenu: (e: Event) => e.preventDefault() });
-      hit.addEventListener("pointermove", onPointerMove);
+      hit.addEventListener("pointermove", (e) => {
+        if (e.pointerType === "mouse") return onPointerMove(e);
+        if (!touch) return;
+        if (Math.abs(e.clientY - touch.y) > 10) touch.moved = true;
+        if (touch.moved) view.setPan(touch.pan - (e.clientY - touch.y));
+      });
       hit.addEventListener("pointerdown", onDown);
-      hit.addEventListener("pointerleave", () => {
+      hit.addEventListener("pointerup", (e) => {
+        app.held.delete("fast");
+        if (touch && touch.tap && !touch.moved && !busy()) {
+          const t = view.tileAt(e.clientX, e.clientY);
+          if (t) handleTap(t.x, t.y);
+        }
+        touch = null;
+      });
+      hit.addEventListener("pointercancel", () => {
+        app.held.delete("fast");
+        touch = null;
+      });
+      hit.addEventListener("wheel", (e) => {
+        if (view.rot) view.setPan(view.panY + e.deltaY);
+      });
+      hit.addEventListener("pointerleave", (e) => {
+        if (e.pointerType !== "mouse") return;
         hover = null;
         tip.classList.remove("on");
       });
-      el.append(hit, top, h("div", { class: "bt-leftcol" }, left, logEl), right, hintEl, actions, tip, dialog, bannerEl);
+      left.addEventListener("click", () => {
+        if (!app.narrow) return;
+        sheetOpen = !sheetOpen;
+        refreshUi();
+      });
+      leftcol = h("div", { class: "bt-leftcol" }, left, logEl);
+      el.append(hit, top, leftcol, right, hintEl, actions, tip, dialog, bannerEl);
       refreshForecast();
       selected = activeAllies()[0]?.id;
       lastTurnSaved = b.turn;
@@ -1311,8 +1475,17 @@ export function battleScreen(app: App): Screen {
       if (b.turn === 1 && b.phase === "ally") banner = { text: m.name, sub: m.intro ?? m.objective, t0: 0.001 };
     },
     resize(w, hh) {
-      const side = w > 1100 ? 300 : 240;
       view.dpr = app.dpr;
+      if (app.narrow) {
+        const topH = top.getBoundingClientRect().height;
+        const actH = actions.getBoundingClientRect().height;
+        root.style.setProperty("--act-h", `${actH}px`);
+        root.style.setProperty("--top-h", `${topH}px`);
+        const bottomH = actH + 76 + 52;
+        view.layout(b, w, hh, topH, bottomH, 0, true);
+        return;
+      }
+      const side = w > 1100 ? 300 : 240;
       view.layout(b, w, hh, 96, 92, side);
     },
     frame(t) {

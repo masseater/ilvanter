@@ -34,7 +34,7 @@ import {
 } from "./flow.ts";
 import { daysUntilCaught } from "./campaign.ts";
 import { int, seedRng } from "./rng.ts";
-import { RANK_TRAITS } from "../data/roster.ts";
+import { rankOptions } from "../data/roster.ts";
 import type { Slot } from "./types.ts";
 
 export type CampaignPolicy = {
@@ -132,8 +132,7 @@ export function autoHub(c: Campaign, p: CampaignPolicy) {
   for (const id of [...c.pendingRank]) {
     const pl = c.pilots[id];
     if (pl) {
-      const opts = RANK_TRAITS[Math.min(pl.rank - 2, RANK_TRAITS.length - 1)] ?? [];
-      const t = opts.find((x) => !pl.traits.includes(x));
+      const t = rankOptions(pl)[0];
       if (t) pl.traits.push(t);
     }
     c.pendingRank = c.pendingRank.filter((x) => x !== id);
