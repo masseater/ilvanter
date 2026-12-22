@@ -1,0 +1,706 @@
+import { audio } from "../../audio/audio.ts";
+import { canTravel, deployable, holdCapacity, holdWeight, tidePerDay, travelDays, type Campaign } from "../../core/campaign.ts";
+import { backToHub, deploy, leaveResult, travel } from "../../core/flow.ts";
+import { readHead } from "../../core/save.ts";
+import { mission } from "../../data/missions.ts";
+import { ENEMIES } from "../../data/parts.ts";
+import { ROUTE, node, type RouteNode } from "../../data/route.ts";
+import { MINCHO, GOTHIC, P, hash2 } from "../../render/palette.ts";
+import { fillPaper, hatch, inkCircle } from "../../render/paper.ts";
+import { drawScenery } from "../../render/scenery.ts";
+import type { App, Screen } from "../app.ts";
+import { h, seal } from "../dom.ts";
+import { frameCanvas, statusStrip } from "./hub.ts";
+
+const KIND_MARK: Record<RouteNode["kind"], string> = {
+  camp: "営",
+  ruin: "跡",
+  water: "水",
+  village: "村",
+  battle: "戦",
+  hazard: "崖",
+  end: "森",
+};
+
+function arrivalMargin(c: Campaign, to: string) {
+  const days = travelDays(c, to);
+  const tideAfter = c.tide + days * tidePerDay(c);
+  return { days, margin: Math.floor((node(to).x - tideAfter) / tidePerDay(c)) };
+}
+
+export function routeScreen(app: App): Screen {
+  const c = app.c!;
+  let sel: string | null = null;
+  let hoverNode: string | null = null;
+  let side: HTMLElement;
+  let topEl: HTMLElement;
+  const X0 = -2.2;
+  const X1 = 7.4;
+  const tideX = (t: number) => {
+    const left = 40;
+    const right = app.w - 350;
+    return right - ((right - left) * (t - X0)) / (X1 - X0);
+  };
+  const pos = (n: RouteNode) => {
+    const topY = 160;
+    const bottom = app.h - 90;
+    return { x: tideX(n.x), y: topY + (bottom - topY) * n.y };
+  };
+  const options = () => node(c.node).next.filter((n) => canTravel(c, n));
+
+  const renderSide = () => {
+    const id = sel ?? hoverNode;
+    const opts = options();
+    if (!id) {
+      side.replaceChildren(
+        h("h2", null, "行路"),
+        h("p", { class: "muted" }, "西へ。次に向かう場所を地図から選ぶ。"),
+        h(
+          "ul",
+          { class: "route-opts" },
+          opts.map((o) => {
+            const n = node(o);
+            const { days, margin } = arrivalMargin(c, o);
+            return h(
+              "li",
+              {
+                onclick: () => {
+                  sel = o;
+                  audio.play("click");
+                  renderSide();
+                },
+              },
+              h("b", null, n.label),
+              h("small", null, `${days}日　着いた時、潮まであと${Math.max(0, margin)}日`),
+            );
+          }),
+        ),
+        h(
+          "button",
+          {
+            class: "btn",
+            onclick: () => {
+              backToHub(c);
+              app.sync();
+            },
+          },
+          "甲板へ戻る",
+        ),
+      );
+      return;
+    }
+    const n = node(id);
+    const reachable = opts.includes(id);
+    const { days, margin } = arrivalMargin(c, id);
+    const m = n.kind === "battle" || ["quarry", "shrine", "oldroad"].includes(n.id) ? n.id : null;
+    side.replaceChildren(
+      ...[
+        h("p", { class: "kicker" }, KIND_MARK[n.kind]),
+        h("h2", null, n.label),
+        h("p", null, n.hint),
+        reachable
+          ? h(
+              "dl",
+              null,
+              h("dt", null, "かかる日数"),
+              h("dd", null, `${days}日${holdWeight(c) > holdCapacity(c) ? "（重すぎて1日余計）" : ""}`),
+              h("dt", null, "糧"),
+              h("dd", null, `${c.res.provisions} → ${Math.max(0, c.res.provisions - days * Math.ceil(c.res.people / 10))}`),
+              h("dt", null, "着いた時の潮"),
+              h("dd", { class: margin <= 1 ? "bad" : "" }, margin < 0 ? "追いつかれる" : `あと${margin}日`),
+            )
+          : h("p", { class: "muted" }, id === c.node ? "今いる場所" : c.visited.includes(id) ? "通ってきた場所" : "ここからは行けない"),
+        m && reachable ? h("p", { class: "note" }, "戦いがある。") : null,
+        reachable
+          ? h(
+              "button",
+              {
+                class: "btn primary",
+                onclick: () => {
+                  audio.play("step");
+                  const notes = travel(c, id);
+                  for (const t of notes) app.toast(t, "warn");
+                  app.sync();
+                },
+              },
+              margin < 0 ? "それでも向かう" : "向かう",
+            )
+          : null,
+        h(
+          "button",
+          {
+            class: "btn",
+            onclick: () => {
+              sel = null;
+              renderSide();
+            },
+          },
+          "戻る",
+        ),
+      ].filter((x): x is NonNullable<typeof x> => !!x),
+    );
+  };
+
+  const hitNode = (x: number, y: number) => {
+    for (const n of ROUTE) {
+      if (n.secret && c.cycle < 2) continue;
+      const p = pos(n);
+      if (Math.hypot(p.x - x, p.y - y) < 26) return n.id;
+    }
+    return null;
+  };
+
+  return {
+    mood: "route",
+    mount(_app, el) {
+      el.className = "route-screen";
+      topEl = h("header", { class: "hub-top" }, statusStrip(c));
+      side = h("aside", { class: "route-side" });
+      const hit = h("div", { class: "route-hit" });
+      hit.addEventListener("pointermove", (e) => {
+        const id = hitNode(e.clientX, e.clientY);
+        if (id !== hoverNode) {
+          hoverNode = id;
+          hit.style.cursor = id ? "pointer" : "default";
+          if (!sel) renderSide();
+        }
+      });
+      hit.addEventListener("pointerdown", (e) => {
+        const id = hitNode(e.clientX, e.clientY);
+        if (id) {
+          sel = id;
+          audio.play("click");
+          renderSide();
+        }
+      });
+      el.append(hit, topEl, side);
+      renderSide();
+    },
+    frame(now) {
+      const g = app.ctx2d();
+      fillPaper(g, app.w, app.h);
+      g.strokeStyle = "rgba(92,81,68,0.13)";
+      g.lineWidth = 0.7;
+      for (let k = 0; k < 26; k++) {
+        g.beginPath();
+        for (let x = 0; x <= app.w; x += 16) {
+          const y = 120 + k * 30 + Math.sin(x * 0.006 + k * 0.7) * 18 + hash2(Math.floor(x / 160), k) * 10;
+          if (x === 0) g.moveTo(x, y);
+          else g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+      const tx = tideX(c.tide);
+      const nextTx = tideX(c.tide + tidePerDay(c));
+      g.save();
+      g.fillStyle = P.tide;
+      g.beginPath();
+      g.moveTo(app.w, 0);
+      for (let y = 0; y <= app.h; y += 12) g.lineTo(tx + Math.sin(y * 0.03 + now * 0.5) * 5 + hash2(y, 1) * 8, y);
+      g.lineTo(app.w, app.h);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = P.tideEdge;
+      g.lineWidth = 1.5;
+      g.stroke();
+      g.strokeStyle = P.tideHatch;
+      g.lineWidth = 1;
+      hatch(g, nextTx, 100, tx - nextTx, app.h - 100, 8, -Math.PI / 4);
+      g.restore();
+      g.fillStyle = P.ink2;
+      g.font = `13px ${GOTHIC}`;
+      g.textAlign = "left";
+      g.fillText("潮　斜線は明日の潮", Math.min(app.w - 500, nextTx - 150), 108);
+
+      const opts = options();
+      for (const n of ROUTE) {
+        if (n.secret && c.cycle < 2) continue;
+        const a = pos(n);
+        for (const to of n.next) {
+          const tn = node(to);
+          if (tn.secret && c.cycle < 2) continue;
+          const z = pos(tn);
+          const travelled = c.visited.includes(n.id) && c.visited.includes(to) && c.visited.indexOf(to) === c.visited.indexOf(n.id) + 1;
+          g.strokeStyle = travelled ? P.red : n.id === c.node && opts.includes(to) ? P.ink : P.faint;
+          g.lineWidth = travelled ? 2.4 : 1.4;
+          g.setLineDash(travelled ? [] : [6, 6]);
+          g.beginPath();
+          g.moveTo(a.x, a.y);
+          const mx = (a.x + z.x) / 2;
+          g.bezierCurveTo(mx, a.y, mx, z.y, z.x, z.y);
+          g.stroke();
+        }
+      }
+      g.setLineDash([]);
+      for (const n of ROUTE) {
+        if (n.secret && c.cycle < 2) continue;
+        const p = pos(n);
+        const swallowed = !!c.flags[`swallowed_${n.id}`];
+        const here = n.id === c.node;
+        const can = opts.includes(n.id);
+        const focus = n.id === sel || n.id === hoverNode;
+        g.fillStyle = swallowed ? P.tide : "#efe8d4";
+        g.strokeStyle = swallowed ? P.tideEdge : can ? P.ink : P.ink2;
+        g.lineWidth = can || here ? 2 : 1.2;
+        g.beginPath();
+        g.arc(p.x, p.y, 19, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+        if (can) {
+          g.strokeStyle = P.ochre;
+          g.lineWidth = 1.6;
+          inkCircle(g, p.x, p.y, 25 + Math.sin(now * 3) * 1.5, n.x * 7, 0.15);
+        }
+        if (focus) {
+          g.strokeStyle = P.ink;
+          g.lineWidth = 1;
+          inkCircle(g, p.x, p.y, 31, 3, 0.1);
+        }
+        g.fillStyle = here ? P.red : swallowed ? P.tideEdge : P.ink;
+        g.font = `bold 17px ${MINCHO}`;
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText(KIND_MARK[n.kind], p.x, p.y + 1);
+        g.font = `${focus ? "bold " : ""}14px ${MINCHO}`;
+        g.fillStyle = swallowed ? P.tideEdge : P.ink;
+        g.fillText(n.label, p.x, p.y + 36);
+        if (here) {
+          g.strokeStyle = P.red;
+          g.lineWidth = 2.5;
+          g.strokeRect(p.x - 24, p.y - 24, 48, 48);
+        }
+      }
+      g.textBaseline = "alphabetic";
+      g.fillStyle = P.ink2;
+      g.font = `14px ${MINCHO}`;
+      g.textAlign = "left";
+      g.fillText("← 西　塩の森", 24, app.h - 24);
+    },
+    key(_e, a) {
+      if (a === "cancel") {
+        if (sel) {
+          sel = null;
+          renderSide();
+        } else {
+          backToHub(c);
+          app.sync();
+        }
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
+function drawMissionPreview(cv: HTMLCanvasElement, missionId: string) {
+  const m = mission(missionId);
+  const w = m.map[0]!.length;
+  const hh = m.map.length;
+  const ts = Math.floor(Math.min(420 / w, 260 / hh));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = w * ts * dpr;
+  cv.height = hh * ts * dpr;
+  cv.style.width = `${w * ts}px`;
+  cv.style.height = `${hh * ts}px`;
+  const g = cv.getContext("2d")!;
+  g.scale(dpr, dpr);
+  fillPaper(g, w * ts, hh * ts);
+  for (let y = 0; y < hh; y++)
+    for (let x = 0; x < w; x++) {
+      const ch = m.map[y]![x]!;
+      const X = x * ts;
+      const Y = y * ts;
+      if (ch === "#") {
+        g.fillStyle = P.ink2;
+        g.fillRect(X + ts * 0.2, Y + ts * 0.2, ts * 0.6, ts * 0.6);
+      } else if (ch === ":") {
+        g.fillStyle = P.faint;
+        g.fillRect(X + ts * 0.3, Y + ts * 0.3, ts * 0.4, ts * 0.4);
+      } else if (ch === ",") {
+        g.fillStyle = P.olive;
+        g.fillRect(X + ts * 0.42, Y + ts * 0.3, ts * 0.16, ts * 0.4);
+      } else if (ch === "~" || ch === "w") {
+        g.fillStyle = ch === "w" ? P.deep : P.water;
+        g.globalAlpha = 0.5;
+        g.fillRect(X, Y, ts, ts);
+        g.globalAlpha = 1;
+      } else if (ch === "P") {
+        g.fillStyle = P.tideEdge;
+        g.fillRect(X + ts * 0.25, Y + ts * 0.15, ts * 0.5, ts * 0.7);
+      } else if (ch === "=") {
+        g.fillStyle = "rgba(92,81,68,0.3)";
+        g.fillRect(X, Y, ts, ts);
+      }
+    }
+  const start = m.tide.start;
+  g.fillStyle = P.tide;
+  for (let y = 0; y < hh; y++) {
+    const fx = Math.min(w, start);
+    g.fillRect(fx * ts, y * ts, (w - fx) * ts, ts);
+  }
+  g.strokeStyle = P.red;
+  g.setLineDash([3, 3]);
+  g.strokeRect(1, 1, ts - 2, hh * ts - 2);
+  g.setLineDash([]);
+  for (const a of m.allyStart) {
+    g.fillStyle = P.ink;
+    g.beginPath();
+    g.arc((a.x + 0.5) * ts, (a.y + 0.5) * ts, ts * 0.3, 0, Math.PI * 2);
+    g.fill();
+  }
+  for (const e of m.enemies) {
+    g.strokeStyle = P.red;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo((e.x + 0.2) * ts, (e.y + 0.2) * ts);
+    g.lineTo((e.x + 0.8) * ts, (e.y + 0.8) * ts);
+    g.moveTo((e.x + 0.8) * ts, (e.y + 0.2) * ts);
+    g.lineTo((e.x + 0.2) * ts, (e.y + 0.8) * ts);
+    g.stroke();
+  }
+  for (const p of m.pickups) {
+    g.strokeStyle = P.ochre;
+    g.lineWidth = 2;
+    g.strokeRect((p.x + 0.2) * ts, (p.y + 0.2) * ts, ts * 0.6, ts * 0.6);
+  }
+  g.strokeStyle = P.ink;
+  g.lineWidth = 1.2;
+  g.strokeRect(0, 0, w * ts, hh * ts);
+}
+
+export function deployScreen(app: App): Screen {
+  const c = app.c!;
+  if (c.stage.t !== "deploy") throw new Error("not deploy");
+  const mid = c.stage.mission;
+  const m = mission(mid);
+  const limit = m.allyStart.length;
+  const avail = deployable(c);
+  const chosen = new Set(avail.slice(0, limit).map((d) => d.frame.id));
+  let list: HTMLElement;
+  let go: HTMLButtonElement;
+  const render = () => {
+    list.replaceChildren(
+      ...c.frames.map((f) => {
+        const d = avail.find((x) => x.frame.id === f.id);
+        const on = chosen.has(f.id);
+        const why = d
+          ? ""
+          : !f.pilot
+            ? "乗り手がいない"
+            : c.pilots[f.pilot] && c.pilots[f.pilot]!.injury > 0
+              ? `${c.pilots[f.pilot]!.name}は負傷している`
+              : "胴か脚が無い、または胴が壊れている";
+        return h(
+          "button",
+          {
+            class: `deploy-card ${on ? "on" : ""}`,
+            disabled: !d,
+            onclick: () => {
+              if (on) chosen.delete(f.id);
+              else if (chosen.size < limit) chosen.add(f.id);
+              else {
+                audio.play("deny");
+                app.toast(`出せるのは${limit}機まで`, "warn");
+                return;
+              }
+              audio.play("click");
+              render();
+            },
+          },
+          frameCanvas(c, f, 88),
+          h("span", { class: "nm" }, h("b", null, f.name), h("small", null, d ? d.pilot.name : why)),
+          h("span", { class: "mark" }, on ? "出る" : ""),
+        );
+      }),
+    );
+    go.disabled = chosen.size === 0;
+  };
+  const enemyCount = new Map<string, number>();
+  for (const e of m.enemies) enemyCount.set(e.type, (enemyCount.get(e.type) ?? 0) + 1);
+  return {
+    mood: "hub",
+    mount(_app, el) {
+      el.className = "deploy-screen";
+      const cv = document.createElement("canvas");
+      drawMissionPreview(cv, mid);
+      list = h("div", { class: "deploy-list" });
+      go = h(
+        "button",
+        {
+          class: "btn primary big",
+          onclick: () => {
+            audio.play("seal");
+            deploy(c, [...chosen]);
+            app.sync();
+          },
+        },
+        "出撃",
+      );
+      el.append(
+        h(
+          "section",
+          { class: "brief" },
+          h("p", { class: "kicker" }, m.place),
+          h("h1", null, m.name),
+          m.intro ? h("p", { class: "intro" }, m.intro) : null,
+          h("p", { class: "objective" }, seal("的", "red"), m.objective),
+          h("div", { class: "preview" }, cv),
+          h(
+            "p",
+            { class: "legend-line" },
+            h("span", null, "● 出る位置"),
+            h("span", { class: "red" }, "× 敵"),
+            h("span", { class: "ochre" }, "□ 荷"),
+            h("span", { class: "red" }, "左端の破線　離脱"),
+            h("span", null, "右の白　潮"),
+          ),
+          h(
+            "p",
+            { class: "muted" },
+            "見えている敵：",
+            [...enemyCount.entries()].map(([k, n]) => `${ENEMIES[k]?.name ?? k}×${n}`).join("、"),
+            m.reinforcements?.length ? "　ほかに後から来るものがいる" : "",
+          ),
+        ),
+        h(
+          "section",
+          { class: "deploy-pick" },
+          h("h2", null, `出す殻　${limit}機まで`),
+          list,
+          h("div", { class: "deploy-go" }, go),
+          h("p", { class: "muted" }, "出さなかった殻は母脚で待つ。戦いで壊れた部位は、乗員が1日に3ずつ直す。"),
+        ),
+        h("button", { class: "corner-menu", onclick: () => app.openMenu() }, "記録・設定"),
+      );
+      render();
+      if (!avail.length) {
+        deploy(c, []);
+        app.sync();
+      }
+    },
+    frame(now) {
+      const g = app.ctx2d();
+      drawScenery(g, app.w, app.h, "road", now * 0.3);
+      g.fillStyle = "rgba(232,225,204,0.86)";
+      g.fillRect(0, 0, app.w, app.h);
+    },
+    key(_e, a) {
+      if (a === "confirm" && !go.disabled) {
+        go.click();
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
+export function resultScreen(app: App): Screen {
+  const c = app.c!;
+  if (c.stage.t !== "result") throw new Error("not result");
+  const r = c.stage.report;
+  const m = mission(r.mission);
+  const next = () => {
+    audio.play("click");
+    leaveResult(c);
+    app.sync();
+  };
+  return {
+    mood: r.result === "escaped" ? "hub" : "over",
+    mount(_app, el) {
+      el.className = "result-screen";
+      el.append(
+        h(
+          "section",
+          { class: "panel result" },
+          h("p", { class: "kicker" }, `${m.name}　${r.turns}番`),
+          h("h1", null, r.result === "escaped" ? "帰還" : r.result === "leaderLost" ? "先導を失った" : "誰も戻らなかった"),
+          h(
+            "div",
+            { class: "cols" },
+            h(
+              "div",
+              null,
+              h("h3", null, "持ち帰ったもの"),
+              r.brought.length
+                ? h(
+                    "ul",
+                    { class: "plain" },
+                    r.brought.map((x) => h("li", null, x)),
+                  )
+                : h("p", { class: "muted" }, "なし"),
+            ),
+            h(
+              "div",
+              null,
+              h("h3", null, "失ったもの"),
+              r.lost.length || r.pilotsLost.length
+                ? h(
+                    "ul",
+                    { class: "plain lost" },
+                    r.pilotsLost.map((x) => h("li", { class: "red" }, `${x}（乗り手）`)),
+                    r.lost.map((x) => h("li", null, x)),
+                  )
+                : h("p", { class: "muted" }, "なし"),
+            ),
+          ),
+          h("h3", null, "乗り手"),
+          h(
+            "ul",
+            { class: "plain xp" },
+            r.xp.map((x) =>
+              h(
+                "li",
+                null,
+                `${c.pilots[x.pilot]?.name ?? x.pilot}　経験＋${x.gain}`,
+                x.rankUp ? h("b", { class: "ochre" }, "　位が上がった") : null,
+              ),
+            ),
+          ),
+          h("div", { class: "dlg-actions" }, h("button", { class: "btn primary", onclick: next }, "続ける")),
+        ),
+      );
+    },
+    frame(now) {
+      const g = app.ctx2d();
+      drawScenery(g, app.w, app.h, "camp", now * 0.4);
+      g.fillStyle = "rgba(232,225,204,0.7)";
+      g.fillRect(0, 0, app.w, app.h);
+    },
+    key(_e, a) {
+      if (a === "confirm") {
+        next();
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
+function fmtPlay(ms: number) {
+  const m = Math.round(ms / 60000);
+  return `${Math.floor(m / 60)}時間${m % 60}分`;
+}
+
+export function demoEndScreen(app: App): Screen {
+  const c = app.c!;
+  if (!c.flags.cleared_recorded) {
+    c.flags.cleared_recorded = true;
+    app.meta.cleared++;
+    app.meta.bestDays = app.meta.bestDays === null ? c.day : Math.min(app.meta.bestDays, c.day);
+    const ending = c.flags.saved_eda ? "eda" : c.flags.serpent_down ? "serpent" : "escape";
+    if (!app.meta.endings.includes(ending)) app.meta.endings.push(ending);
+    app.persistMeta();
+  }
+  const saved = Object.keys(c.flags)
+    .filter((k) => k.startsWith("saved_") && c.flags[k])
+    .map((k) => ({ roku: "ロク", eda: "エダ", refugees: "ニレの人々" })[k.slice(6)] ?? k.slice(6));
+  const lostPilots = Object.values(c.pilots)
+    .filter((p) => !p.alive)
+    .map((p) => p.name);
+  return {
+    mood: "end",
+    mount(_app, el) {
+      el.className = "end-screen";
+      el.append(
+        h(
+          "section",
+          { class: "end-card" },
+          h("p", { class: "kicker" }, "第一章　渡り"),
+          h("h1", null, "了"),
+          h(
+            "dl",
+            null,
+            h("dt", null, "かかった日数"),
+            h("dd", null, `${c.day}日`),
+            h("dt", null, "母脚に残った人"),
+            h("dd", null, `${c.res.people}人`),
+            h("dt", null, "殻"),
+            h("dd", null, c.frames.map((f) => f.name).join("、")),
+            h("dt", null, "連れてきた人"),
+            h("dd", null, saved.join("、") || "なし"),
+            h("dt", null, "失った乗り手"),
+            h("dd", null, lostPilots.join("、") || "なし"),
+            h("dt", null, "殻の心臓"),
+            h(
+              "dd",
+              null,
+              c.relics.includes("heart") ? "積んだまま森へ着いた" : c.flags.dropped_heart ? "途中で置いてきた" : "手に入れていない",
+            ),
+            h("dt", null, "遊んだ時間"),
+            h("dd", null, fmtPlay(c.stats.playMs)),
+          ),
+          h(
+            "p",
+            { class: "teaser" },
+            "第二章「潮守の森」では、石になった人々を起こすか、殻を守るかを選び続けることになる。母脚の上に町を組み直し、渡りの終わりを探す。",
+          ),
+          h(
+            "p",
+            { class: "note" },
+            c.cycle < 2
+              ? "二周目では、南の旧道が開く。前の渡りで見たものが、少しだけ違う道を見せる。"
+              : "旧道を通った渡りは、エダの迷いを知っている。",
+          ),
+          h(
+            "div",
+            { class: "dlg-actions" },
+            h("button", { class: "btn", onclick: () => app.toTitle() }, "表題へ"),
+            h(
+              "button",
+              {
+                class: "btn primary",
+                onclick: () => {
+                  app.newGame(Math.max(2, c.cycle + 1));
+                },
+              },
+              "二周目を始める",
+            ),
+          ),
+        ),
+      );
+    },
+    frame(now) {
+      drawScenery(app.ctx2d(), app.w, app.h, "forest", now * 0.4);
+    },
+  };
+}
+
+export function gameOverScreen(app: App): Screen {
+  const c = app.c!;
+  const reason = c.stage.t === "gameOver" ? c.stage.reason : "";
+  const auto = readHead(app.kv, "auto");
+  return {
+    mood: "over",
+    mount(_app, el) {
+      el.className = "end-screen over";
+      el.append(
+        h(
+          "section",
+          { class: "end-card" },
+          h("p", { class: "kicker" }, `${c.day}日目　${node(c.node).label}`),
+          h("h1", null, "渡りの終わり"),
+          h("p", { class: "reason" }, reason),
+          h(
+            "div",
+            { class: "dlg-actions" },
+            h("button", { class: "btn", onclick: () => app.toTitle() }, "表題へ"),
+            auto && auto !== "broken"
+              ? h(
+                  "button",
+                  { class: "btn primary", onclick: () => app.load("auto") },
+                  `最後の自動記録から（${auto.day}日目　${auto.stage}）`,
+                )
+              : null,
+            h("button", { class: "btn", onclick: () => app.newGame(c.cycle) }, "最初から"),
+          ),
+        ),
+      );
+    },
+    frame(now) {
+      const g = app.ctx2d();
+      drawScenery(g, app.w, app.h, "pass", now * 0.2);
+      g.fillStyle = "rgba(248,247,242,0.55)";
+      g.fillRect(0, 0, app.w, app.h);
+    },
+  };
+}

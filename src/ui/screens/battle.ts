@@ -1,0 +1,1311 @@
+import { audio } from "../../audio/audio.ts";
+import {
+  adjacentOrSame,
+  apply,
+  canAttack,
+  capacity,
+  cargoLabel,
+  cargoWeight,
+  hitInfo,
+  load,
+  moveRange,
+  onExtract,
+  pathTo,
+  pickupsNear,
+  reachable,
+  snapshot,
+  targetableSlots,
+  tideForecast,
+  weapons,
+  type Command,
+  type Reach,
+} from "../../core/battle.ts";
+import { endBattle } from "../../core/flow.ts";
+import { cheb, idx, inside, lineOfSight, terrainAt } from "../../core/grid.ts";
+import {
+  SLOTS,
+  SLOT_NAME,
+  type Battle,
+  type BattleEventSnap,
+  type Cargo,
+  type Pickup,
+  type Slot,
+  type Snapshot,
+  type Unit,
+} from "../../core/types.ts";
+import { mission } from "../../data/missions.ts";
+import { part } from "../../data/parts.ts";
+import { SPEAKERS, TRAITS } from "../../data/roster.ts";
+import { BattleView, type Fx, type ViewModel } from "../../render/battleView.ts";
+import { P } from "../../render/palette.ts";
+import type { App, Screen } from "../app.ts";
+import { h, meter, seal } from "../dom.ts";
+import { keyLabel, type Action } from "../settings.ts";
+
+const TERRAIN_INFO: Record<string, string> = {
+  plain: "平地",
+  scrub: "茂み　命中−10、半遮蔽",
+  rubble: "瓦礫　半遮蔽、移動2",
+  rock: "岩　全遮蔽、通れない",
+  pillar: "塩柱　全遮蔽、通れない",
+  water: "浅瀬　移動2",
+  deck: "橋板",
+  deep: "深み　通れない",
+};
+
+const CONSEQUENCE: Record<Slot, string> = {
+  core: "壊せば倒れる。残る部位は拾える",
+  legs: "壊せば歩みが落ちる。脚は拾えない",
+  armL: "壊せば左腕の武器が消える",
+  armR: "壊せば右腕の武器が消える",
+  back: "壊せば背の力が消える",
+};
+
+type Mode = { k: "idle" } | { k: "target"; target: string; weapon: Slot; row: number } | { k: "pull" } | { k: "mend" } | { k: "dialog" };
+
+type Anim = { ev: BattleEventSnap; t0: number; dur: number; prev: Snapshot; hitDone: boolean };
+
+export function battleScreen(app: App): Screen {
+  const c = app.c!;
+  if (c.stage.t !== "battle") throw new Error("not battle");
+  const b: Battle = c.stage.battle;
+  const m = mission(b.mission);
+  b.events.length = 0;
+  const view = new BattleView(app.canvas);
+  let disp: Snapshot = snapshot(b);
+  let front = [...disp.front];
+  let forecast: number[][] = [];
+  const queue: BattleEventSnap[] = [];
+  let anim: Anim | null = null;
+  let fx: Fx[] = [];
+  let shake = 0;
+  let selected: string | undefined;
+  let mode: Mode = { k: "idle" };
+  let hover: { x: number; y: number } | null = null;
+  let reach: Reach | null = null;
+  let banner: { text: string; sub: string; t0: number } | null = null;
+  let lastTurnSaved = -1;
+  let now = 0;
+  const shownHints = new Set<string>();
+  let endShown = false;
+
+  let top: HTMLElement;
+  let left: HTMLElement;
+  let right: HTMLElement;
+  let actions: HTMLElement;
+  let hintEl: HTMLElement;
+  let tip: HTMLElement;
+  let dialog: HTMLElement;
+  let bannerEl: HTMLElement;
+  let logEl: HTMLElement;
+
+  const unit = (id?: string) => (id ? b.units.find((u) => u.id === id) : undefined);
+  const busy = () => anim !== null || queue.length > 0 || b.phase !== "ally";
+  const activeAllies = () => b.units.filter((u) => u.side === "ally" && u.state === "active");
+  const pilotName = (u: Unit) => (u.pilotId ? (b.pilots[u.pilotId]?.name ?? "") : "");
+
+  const refreshForecast = () => {
+    forecast = [1, 2, 3].map((k) => tideForecast(b, k));
+  };
+
+  const refreshReach = () => {
+    const u = unit(selected);
+    reach = u && u.ap >= 1 && mode.k === "idle" && !busy() ? reachable(b, u) : null;
+  };
+
+  const run = (cmd: Command) => {
+    const err = apply(b, cmd);
+    if (err) {
+      audio.play("deny");
+      app.toast(err, "warn");
+      return false;
+    }
+    queue.push(...b.events.splice(0));
+    mode = { k: "idle" };
+    reach = null;
+    closeDialog();
+    refreshUi();
+    return true;
+  };
+
+  const selectUnit = (id: string | undefined) => {
+    selected = id;
+    mode = { k: "idle" };
+    if (id) audio.play("click");
+    refreshReach();
+    refreshUi();
+  };
+
+  const cycleUnit = (dir: 1 | -1) => {
+    const list = activeAllies();
+    if (!list.length) return;
+    const withAp = list.filter((u) => u.ap > 0);
+    const pool = withAp.length ? withAp : list;
+    const i = pool.findIndex((u) => u.id === selected);
+    const next = pool[(i + dir + pool.length) % pool.length];
+    selectUnit(next?.id);
+  };
+
+  const attackables = (u: Unit) =>
+    b.units.filter((t) => t.side === "enemy" && t.state === "active" && weapons(u).some((w) => canAttack(b, u, w.slot, t)));
+
+  const startTarget = (t: Unit) => {
+    const u = unit(selected);
+    if (!u) return;
+    const ws = weapons(u).filter((w) => canAttack(b, u, w.slot, t));
+    if (!ws.length) return;
+    const prefer = ws.find((w) => mode.k === "target" && w.slot === mode.weapon) ?? ws[0]!;
+    mode = { k: "target", target: t.id, weapon: prefer.slot, row: 0 };
+    audio.play("click");
+    refreshReach();
+    refreshUi();
+  };
+
+  const fireAt = (slot: Slot) => {
+    if (mode.k !== "target") return;
+    run({ t: "attack", unit: selected!, weapon: mode.weapon, target: mode.target, slot });
+  };
+
+  const pullTargets = (u: Unit) => {
+    const w = weapons(u).find((x) => x.w.pull);
+    if (!w || u.ap < 1) return [] as Pickup[];
+    return b.pickups.filter((p) => {
+      const d = cheb(u.x, u.y, p.x, p.y);
+      return d >= 2 && d <= w.w.max && lineOfSight(b, u.x, u.y, p.x, p.y);
+    });
+  };
+
+  const carryTargets = (u: Unit) =>
+    u.foot || u.ap < 1 || load(u) + 2 > capacity(b, u)
+      ? []
+      : b.units.filter((t) => t.foot && t.side === "ally" && t.state === "active" && Math.abs(t.x - u.x) + Math.abs(t.y - u.y) <= 1);
+
+  const mendTargets = (u: Unit) => {
+    const p = u.pilotId ? b.pilots[u.pilotId] : undefined;
+    if (!p?.traits.includes("mender") || u.ap < 1) return [] as Unit[];
+    return b.units.filter(
+      (t) =>
+        t.side === "ally" &&
+        t.state === "active" &&
+        !t.foot &&
+        cheb(u.x, u.y, t.x, t.y) <= 1 &&
+        SLOTS.some((s) => {
+          const ps = t.parts[s];
+          return ps && ps.hp > 0 && ps.hp < part(ps.def).armor;
+        }),
+    );
+  };
+
+  type Act = { id: Action | "endTurn"; label: string; on: () => void; enabled: boolean; why?: string };
+
+  const actionsFor = (u: Unit | undefined): Act[] => {
+    const out: Act[] = [];
+    if (u) {
+      const atk = attackables(u);
+      out.push({
+        id: "attack",
+        label: "撃つ",
+        enabled: u.ap >= 1 && atk.length > 0,
+        why: u.ap < 1 ? "行動が残っていない" : weapons(u).length ? "届く敵がいない" : "武器が無い",
+        on: () => {
+          const list = attackables(u);
+          if (!list.length) return;
+          const md = mode;
+          const cur = md.k === "target" ? list.findIndex((t) => t.id === md.target) : -1;
+          startTarget(list[(cur + 1) % list.length]!);
+        },
+      });
+      const near = pickupsNear(b, u);
+      out.push({
+        id: "pickup",
+        label: "拾う",
+        enabled: u.ap >= 1 && near.length > 0 && !u.foot,
+        why: u.foot ? "徒歩では運べない" : "隣に拾えるものが無い",
+        on: () => openPickup(u, near[0]!),
+      });
+      out.push({
+        id: "extract",
+        label: "離脱",
+        enabled: u.ap >= 1 && onExtract(b, u),
+        why: "朱の破線の升でだけ離脱できる",
+        on: () => run({ t: "extract", unit: u.id }),
+      });
+      out.push({
+        id: "overwatch",
+        label: "構える",
+        enabled: u.ap >= 1 && weapons(u).some((w) => !w.w.heavy && !w.w.pull),
+        why: "構えられる武器が無い",
+        on: () => run({ t: "overwatch", unit: u.id }),
+      });
+      const carry = carryTargets(u);
+      if (b.units.some((t) => t.foot && t.side === "ally" && t.state === "active") && !u.foot)
+        out.push({
+          id: "carry",
+          label: "背負う",
+          enabled: carry.length > 0,
+          why: "徒歩の乗り手が隣にいない、または積めない",
+          on: () => run({ t: "carry", unit: u.id, target: carry[0]!.id }),
+        });
+      const mend = mendTargets(u);
+      if (u.pilotId && b.pilots[u.pilotId]?.traits.includes("mender"))
+        out.push({
+          id: "mend",
+          label: "継ぐ",
+          enabled: mend.length > 0,
+          why: "隣に傷んだ僚機がいない",
+          on: () => {
+            mode = { k: "mend" };
+            refreshUi();
+          },
+        });
+      if (weapons(u).some((w) => w.w.pull))
+        out.push({
+          id: "pull",
+          label: "銛で引く",
+          enabled: pullTargets(u).length > 0,
+          why: "2〜4升先に見える荷が無い",
+          on: () => {
+            mode = { k: "pull" };
+            refreshReach();
+            refreshUi();
+          },
+        });
+      if (u.cargo.length)
+        out.push({
+          id: "drop",
+          label: "荷を置く",
+          enabled: true,
+          on: () => openDrop(u),
+        });
+    }
+    out.push({ id: "endTurn", label: "番を終える", enabled: true, on: () => endTurn() });
+    return out;
+  };
+
+  const endTurn = () => {
+    if (busy()) return;
+    const idle = activeAllies().filter((u) => u.ap > 0 && !u.foot);
+    if (idle.length && !dialog.classList.contains("confirm-end") && idle.length === activeAllies().length) {
+      openDialog(
+        "confirm-end",
+        h("h3", null, "まだ誰も動いていない"),
+        h("p", null, `${idle.map((u) => u.name).join("、")}に行動が残っている。番を終えると潮が進む。`),
+        h(
+          "div",
+          { class: "dlg-actions" },
+          h("button", { class: "btn", onclick: () => closeDialog() }, "戻る"),
+          h(
+            "button",
+            {
+              class: "btn primary",
+              onclick: () => {
+                closeDialog();
+                run({ t: "endTurn" });
+              },
+            },
+            "番を終える",
+          ),
+        ),
+      );
+      return;
+    }
+    run({ t: "endTurn" });
+  };
+
+  const openDialog = (cls: string, ...kids: (Node | null)[]) => {
+    mode = { k: "dialog" };
+    dialog.className = `bt-dialog open ${cls}`;
+    dialog.replaceChildren(...kids.filter((k): k is Node => !!k));
+  };
+
+  const closeDialog = () => {
+    if (!dialog) return;
+    dialog.className = "bt-dialog";
+    dialog.replaceChildren();
+    if (mode.k === "dialog") mode = { k: "idle" };
+  };
+
+  const openPickup = (u: Unit, first: Pickup) => {
+    const near = pickupsNear(b, u);
+    let pk = near.find((p) => p.id === first.id) ?? first;
+    const chosen = new Set<number>();
+    const cap = capacity(b, u);
+    const render = () => {
+      const base = load(u);
+      const add = [...chosen].reduce((s, i) => s + cargoWeight(pk.items[i]!), 0);
+      const over = base + add > cap;
+      const halfWarn = !over && (base + add) * 2 > cap;
+      openDialog(
+        "pickup",
+        h("h3", null, pk.label),
+        near.length > 1
+          ? h(
+              "div",
+              { class: "tabs" },
+              near.map((p) =>
+                h(
+                  "button",
+                  {
+                    class: `chip ${p.id === pk.id ? "on" : ""}`,
+                    onclick: () => {
+                      pk = p;
+                      chosen.clear();
+                      render();
+                    },
+                  },
+                  p.label,
+                ),
+              ),
+            )
+          : null,
+        h(
+          "ul",
+          { class: "cargo-list" },
+          pk.items.map((it, i) => {
+            const w = cargoWeight(it);
+            const fits = base + add + (chosen.has(i) ? 0 : w) <= cap;
+            return h(
+              "li",
+              {
+                class: `${chosen.has(i) ? "on" : ""} ${!fits && !chosen.has(i) ? "nofit" : ""}`,
+                onclick: () => {
+                  if (chosen.has(i)) chosen.delete(i);
+                  else chosen.add(i);
+                  audio.play("hover");
+                  render();
+                },
+              },
+              h("span", { class: "check" }, chosen.has(i) ? "■" : "□"),
+              h("span", { class: "name" }, cargoLine(it)),
+              h("span", { class: "w" }, `重さ ${w}`),
+            );
+          }),
+        ),
+        h(
+          "p",
+          { class: `loadline ${over ? "bad" : halfWarn ? "warn" : ""}` },
+          `積載 ${base + add} / ${cap}`,
+          over ? "　積みきれない" : halfWarn ? "　半分を超えると歩みが1減る" : "",
+        ),
+        h(
+          "div",
+          { class: "dlg-actions" },
+          h("button", { class: "btn", onclick: () => closeDialog() }, "やめる"),
+          h(
+            "button",
+            {
+              class: "btn primary",
+              disabled: over || chosen.size === 0,
+              onclick: () => {
+                if (run({ t: "pickup", unit: u.id, pickup: pk.id, take: [...chosen] })) audio.play("pickup");
+              },
+            },
+            "積む",
+          ),
+        ),
+      );
+    };
+    const sorted = pk.items.map((it, i) => ({ it, i })).sort((a, z) => cargoRank(z.it) - cargoRank(a.it));
+    let acc = load(u);
+    for (const { it, i } of sorted) {
+      const w = cargoWeight(it);
+      if (acc + w <= cap) {
+        chosen.add(i);
+        acc += w;
+      }
+    }
+    render();
+  };
+
+  const openDrop = (u: Unit) => {
+    openDialog(
+      "drop",
+      h("h3", null, `${u.name}の荷`),
+      h(
+        "ul",
+        { class: "cargo-list" },
+        u.cargo.map((it, i) =>
+          h(
+            "li",
+            { onclick: () => run({ t: "drop", unit: u.id, index: i }) },
+            h("span", { class: "name" }, cargoLine(it)),
+            h("span", { class: "w" }, `重さ ${cargoWeight(it)}`),
+            h("span", { class: "act" }, "置く"),
+          ),
+        ),
+      ),
+      h("p", { class: "muted" }, "置いた荷は、その升に残る。潮に呑まれれば消える。"),
+      h("div", { class: "dlg-actions" }, h("button", { class: "btn", onclick: () => closeDialog() }, "戻る")),
+    );
+  };
+
+  const openMend = (u: Unit, t: Unit) => {
+    openDialog(
+      "mend",
+      h("h3", null, `${t.name}を継ぐ`),
+      h(
+        "ul",
+        { class: "cargo-list" },
+        SLOTS.filter((s) => {
+          const p = t.parts[s];
+          return p && p.hp > 0 && p.hp < part(p.def).armor;
+        }).map((s) =>
+          h(
+            "li",
+            {
+              onclick: () => {
+                if (run({ t: "mend", unit: u.id, target: t.id, slot: s })) audio.play("mend");
+              },
+            },
+            h("span", { class: "name" }, `${SLOT_NAME[s]}　${part(t.parts[s]!.def).name}`),
+            h("span", { class: "w" }, `${t.parts[s]!.hp}/${part(t.parts[s]!.def).armor}　＋3`),
+          ),
+        ),
+      ),
+      h("div", { class: "dlg-actions" }, h("button", { class: "btn", onclick: () => closeDialog() }, "戻る")),
+    );
+  };
+
+  function cargoRank(it: Cargo) {
+    if (it.kind === "person" || it.kind === "pilot") return 100;
+    if (it.kind === "relic") return 80;
+    if (it.kind === "part") return part(it.def).value + (it.hp > 0 ? 5 : 0);
+    return it.amount;
+  }
+
+  function cargoLine(it: Cargo) {
+    if (it.kind === "part") {
+      const d = part(it.def);
+      const st = it.hp <= 0 ? "壊れ" : it.hp < d.armor ? `${it.hp}/${d.armor}` : "無傷";
+      return `${d.name}（${SLOT_NAME[d.slot]}・${st}）`;
+    }
+    return cargoLabel(it, b.pilots);
+  }
+
+  const partRows = (u: Unit, enemy: boolean) =>
+    h(
+      "table",
+      { class: "parts" },
+      SLOTS.map((s) => {
+        const p = u.parts[s];
+        if (!p) return h("tr", { class: "none" }, h("th", null, SLOT_NAME[s]), h("td", { colspan: "2" }, "—"));
+        const d = part(p.def);
+        const w = d.weapon;
+        return h(
+          "tr",
+          { class: p.hp <= 0 ? "broken" : "" },
+          h("th", null, SLOT_NAME[s]),
+          h(
+            "td",
+            null,
+            h("span", { class: "pname" }, d.name),
+            w && p.hp > 0
+              ? h("small", null, `威力${w.dmg}　射程${w.min}〜${w.max}${w.heavy ? "　止まって撃つ" : ""}${w.pull ? "　引く" : ""}`)
+              : null,
+          ),
+          h("td", { class: "hp" }, meter(p.hp, d.armor, enemy ? "red" : ""), h("span", null, p.hp <= 0 ? "壊" : `${p.hp}`)),
+        );
+      }),
+    );
+
+  const unitSheet = (u: Unit) => {
+    const enemy = u.side === "enemy";
+    const pl = u.pilotId ? b.pilots[u.pilotId] : undefined;
+    const sp = u.pilotId ? SPEAKERS[u.pilotId] : undefined;
+    const cap = capacity(b, u);
+    const ld = load(u);
+    if (u.foot)
+      return h(
+        "section",
+        { class: "sheet" },
+        h(
+          "header",
+          null,
+          seal(sp?.mark ?? "人"),
+          h("div", null, h("h3", null, `${pl?.name ?? u.name}（徒歩）`), h("small", null, "殻を失った乗り手")),
+        ),
+        h("p", { class: "note" }, "歩みは2。西の端で離脱できる。僚機が隣にいれば背負える。潮に呑まれれば戻らない。"),
+        h("div", { class: "stats" }, h("span", null, `行動 ${"●".repeat(u.ap)}${"○".repeat(2 - u.ap)}`)),
+      );
+    return h(
+      "section",
+      { class: `sheet ${enemy ? "enemy" : ""}` },
+      h(
+        "header",
+        null,
+        enemy ? seal(u.ai === "boss" ? "蛇" : u.ai === "keeper" ? "守" : u.ai === "beast" ? "獣" : "賊", "red") : seal(sp?.mark ?? "殻"),
+        h(
+          "div",
+          null,
+          h("h3", null, u.name),
+          h(
+            "small",
+            null,
+            enemy
+              ? u.ai === "beast"
+                ? "白化獣"
+                : u.ai === "keeper"
+                  ? "潮守　潮の中を歩く"
+                  : u.ai === "boss"
+                    ? "白蛇　角が潮を招く"
+                    : "野盗"
+              : `${pl?.name ?? ""}${pl ? `　照準${pl.aim >= 0 ? "+" : ""}${pl.aim}　${pl.traits.map((t) => TRAITS[t].name).join("・")}` : ""}`,
+          ),
+        ),
+      ),
+      partRows(u, enemy),
+      h(
+        "div",
+        { class: "stats" },
+        h("span", null, `歩み ${moveRange(b, u)}`),
+        enemy ? null : h("span", { class: ld * 2 > cap ? "warn" : "" }, `積載 ${ld}/${cap}`),
+        enemy ? null : h("span", null, `行動 ${"●".repeat(u.ap)}${"○".repeat(Math.max(0, 2 - u.ap))}`),
+        u.overwatch ? h("span", { class: "tag" }, "構え") : null,
+      ),
+      u.cargo.length
+        ? h(
+            "ul",
+            { class: "carried" },
+            u.cargo.map((it) => h("li", null, cargoLine(it))),
+          )
+        : null,
+    );
+  };
+
+  const targetPanel = (u: Unit, t: Unit, weapon: Slot, row: number) => {
+    const ws = weapons(u).filter((w) => canAttack(b, u, w.slot, t));
+    const slots = targetableSlots(t);
+    const w = part(u.parts[weapon]!.def).weapon!;
+    return h(
+      "section",
+      { class: "sheet target" },
+      h(
+        "header",
+        null,
+        seal("的", "red"),
+        h("div", null, h("h3", null, t.name), h("small", null, `${u.name}の${SLOT_NAME[weapon]}　${w.name}　威力${w.dmg}`)),
+      ),
+      ws.length > 1
+        ? h(
+            "div",
+            { class: "tabs" },
+            ws.map((x) =>
+              h(
+                "button",
+                {
+                  class: `chip ${x.slot === weapon ? "on" : ""}`,
+                  onclick: () => {
+                    if (mode.k === "target") mode.weapon = x.slot;
+                    refreshUi();
+                  },
+                },
+                `${SLOT_NAME[x.slot]} ${x.w.name}`,
+              ),
+            ),
+          )
+        : null,
+      h(
+        "ol",
+        { class: "aim-rows" },
+        slots.map((s, i) => {
+          const hi = hitInfo(b, u, weapon, t, s);
+          const p = t.parts[s]!;
+          const d = part(p.def);
+          const breaks = p.hp <= w.dmg;
+          return h(
+            "li",
+            {
+              class: i === row ? "focus" : "",
+              onclick: () => fireAt(s),
+              onpointerenter: () => {
+                if (mode.k === "target") mode.row = i;
+                for (const el of right.querySelectorAll(".aim-rows li")) el.classList.remove("focus");
+                right.querySelectorAll(".aim-rows li")[i]?.classList.add("focus");
+              },
+            },
+            h("span", { class: "k" }, String(i + 1)),
+            h(
+              "span",
+              { class: "what" },
+              h("b", null, `${SLOT_NAME[s]}　${d.name}`),
+              h("small", null, `${p.hp}/${d.armor}${breaks ? "　この一撃で壊れる" : ""}`),
+              h("small", { class: "cons" }, CONSEQUENCE[s]),
+              h("small", { class: "why" }, hi.parts.map((x) => `${x.label}${x.value >= 0 ? "+" : ""}${x.value}`).join("　")),
+            ),
+            h("span", { class: "pct" }, String(hi.chance), h("small", null, "%")),
+          );
+        }),
+      ),
+      h(
+        "p",
+        { class: "muted" },
+        `数字キーか行を押して撃つ。［${keyLabel(app.settings.keys.attack)}］で次の的、［${keyLabel(app.settings.keys.cancel)}］で戻る。`,
+      ),
+    );
+  };
+
+  const pickupSheet = (p: Pickup) =>
+    h(
+      "section",
+      { class: "sheet" },
+      h("header", null, seal("荷"), h("div", null, h("h3", null, p.label), h("small", null, "隣の升から拾える"))),
+      h(
+        "ul",
+        { class: "carried" },
+        p.items.map((it) => h("li", null, `${cargoLine(it)}　重さ${cargoWeight(it)}`)),
+      ),
+    );
+
+  const tideTurnsAt = (x: number, y: number) => {
+    for (let k = 0; k < forecast.length; k++) if (x >= forecast[k]![y]!) return k + 1;
+    return 0;
+  };
+
+  const hintFor = (): { text: string; tile?: { x: number; y: number }; id: string } | null => {
+    if (!app.settings.hints || busy() || mode.k === "dialog") return null;
+    const allies = activeAllies();
+    const sel = unit(selected);
+    const seen = (id: string) => app.meta.seenHints.includes(id) && !shownHints.has(id);
+    if (b.mission === "outpost" && c.stats.battles <= 1) {
+      const roku = b.pickups.find((p) => p.items.some((i) => i.kind === "person"));
+      const carrying = allies.find((u) => u.cargo.some((i) => i.kind === "person"));
+      if (!sel) return { id: "t-select", text: "自分の殻を押して選ぶ", tile: allies[0] };
+      if (mode.k === "target") return { id: "t-aim", text: "狙う部位を選ぶ。胴を壊せば倒れる。数字は当たる見込み" };
+      if (roku && sel.ap > 0 && !sel.foot) {
+        if (adjacentOrSame(sel.x, sel.y, roku.x, roku.y))
+          return { id: "t-pick", text: `［拾う ${keyLabel(app.settings.keys.pickup)}］で作業員を積む`, tile: roku };
+        return { id: "t-move", text: "黄の升を押すとそこまで歩く。朱の丸の作業員の隣へ", tile: roku };
+      }
+      if (carrying) {
+        const ex = onExtract(b, carrying);
+        return {
+          id: "t-extract",
+          text: ex ? `［離脱 ${keyLabel(app.settings.keys.extract)}］で母脚へ戻る` : "西の端、朱の破線の升まで下がる",
+          tile: ex ? carrying : { x: 0, y: carrying.y },
+        };
+      }
+      if (sel.ap > 0 && attackables(sel).length) return { id: "t-attack", text: "赤い括弧の敵を押すと、狙う部位を選べる" };
+      if (allies.every((u) => u.ap === 0))
+        return { id: "t-end", text: `［番を終える ${keyLabel(app.settings.keys.endTurn)}］。白い斜線の升は次の番に潮に呑まれる` };
+    }
+    if (allies.some((u) => u.foot) && !seen("foot"))
+      return { id: "foot", text: `殻を失った乗り手は歩いて逃げられる。隣の僚機で［背負う ${keyLabel(app.settings.keys.carry)}］` };
+    if (b.pickups.some((p) => p.items.some((i) => i.kind === "part")) && !seen("wreck"))
+      return { id: "wreck", text: "倒した殻の残骸は、壊れていない部位を持ち帰れる。荷が重いほど歩みは落ちる" };
+    if (b.units.some((u) => u.side === "enemy" && u.state === "active" && u.ai === "boss") && !seen("boss"))
+      return { id: "boss", text: "白蛇の背の角が潮を招く。背を狙って折れば、潮は招かれない" };
+    if (b.units.some((u) => u.side === "enemy" && u.state === "active" && u.ai === "keeper") && !seen("keeper"))
+      return { id: "keeper", text: "潮守は潮の中を歩いてくる。白い升の中からも来る" };
+    return null;
+  };
+
+  const refreshUi = () => {
+    if (!top) return;
+    const u = unit(selected);
+    const maxAdv = forecast[0] ? Math.max(0, ...b.tide.front.map((f, y) => Math.ceil(f) - forecast[0]![y]!)) : 0;
+    top.replaceChildren(
+      h("div", { class: "bt-title" }, h("h2", null, m.name), h("small", null, m.place)),
+      h(
+        "div",
+        { class: "bt-turn" },
+        h("b", null, `第${b.turn}番`),
+        h(
+          "span",
+          { class: b.phase === "ally" ? "" : "red" },
+          b.phase === "ally" ? "こちらの番" : b.phase === "enemy" ? "相手の番" : "終わり",
+        ),
+      ),
+      h(
+        "div",
+        { class: "bt-tide" },
+        h("span", { class: "lbl" }, "潮"),
+        h("span", null, maxAdv > 0 ? `次の番で最大${maxAdv}升進む` : "次の番は動かない"),
+        b.tide.pending ? h("span", { class: "red" }, "　招かれた潮が来る") : null,
+      ),
+      h("div", { class: "bt-obj" }, m.objective),
+      h("button", { class: "corner-menu", onclick: () => app.openMenu() }, "記録・設定"),
+    );
+    left.replaceChildren(u ? unitSheet(u) : h("section", { class: "sheet empty" }, h("p", { class: "muted" }, "自分の殻を押して選ぶ。")));
+    const hoverUnit = hover ? disp.units.find((x) => x.state === "active" && x.x === hover!.x && x.y === hover!.y) : undefined;
+    const hoverPick = hover ? b.pickups.find((p) => p.x === hover!.x && p.y === hover!.y) : undefined;
+    const t = mode.k === "target" ? unit(mode.target) : undefined;
+    if (u && t && mode.k === "target") right.replaceChildren(targetPanel(u, t, mode.weapon, mode.row));
+    else if (hoverUnit && hoverUnit.id !== selected)
+      right.replaceChildren(unitSheet(b.units.find((x) => x.id === hoverUnit.id) ?? hoverUnit));
+    else if (hoverPick) right.replaceChildren(pickupSheet(hoverPick));
+    else if (mode.k === "pull")
+      right.replaceChildren(h("section", { class: "sheet" }, h("p", null, "引き寄せる荷を押す。2〜4升先、見通せる荷だけ。")));
+    else if (mode.k === "mend") right.replaceChildren(h("section", { class: "sheet" }, h("p", null, "継ぐ僚機を押す。")));
+    else right.replaceChildren(legend());
+    const acts = busy() ? [] : actionsFor(u);
+    actions.replaceChildren(
+      ...acts.map((a) =>
+        h(
+          "button",
+          {
+            class: `act ${a.id === "endTurn" ? "end" : ""} ${a.enabled ? "" : "off"}`,
+            title: a.enabled ? "" : (a.why ?? ""),
+            onclick: () => {
+              if (!a.enabled) {
+                audio.play("deny");
+                if (a.why) app.toast(a.why, "warn");
+                return;
+              }
+              audio.play("click");
+              a.on();
+            },
+          },
+          h("span", { class: "keycap" }, keyLabel(app.settings.keys[a.id === "endTurn" ? "endTurn" : a.id])),
+          a.label,
+        ),
+      ),
+    );
+    logEl.replaceChildren(...b.log.slice(-5).map((l) => h("li", { class: l.tone ?? "" }, l.text)));
+    const hint = hintFor();
+    if (hint) {
+      shownHints.add(hint.id);
+      hintEl.textContent = hint.text;
+      hintEl.classList.add("on");
+    } else hintEl.classList.remove("on");
+  };
+
+  const legend = () =>
+    h(
+      "section",
+      { class: "sheet legend" },
+      h("h4", null, "地図の読み方"),
+      h(
+        "ul",
+        null,
+        h("li", null, h("i", { class: "sw tide" }), "白　潮。触れた殻は石になる"),
+        h("li", null, h("i", { class: "sw hatch" }), "斜線　次の番に潮が来る（数字は何番後か）"),
+        h("li", null, h("i", { class: "sw exit" }), "朱の破線　ここで離脱できる"),
+        h("li", null, h("i", { class: "sw reach" }), "黄　この番に歩ける升"),
+      ),
+    );
+
+  const onIdle = () => {
+    refreshForecast();
+    if (b.phase === "ended") {
+      if (!endShown) showEnd();
+      return;
+    }
+    if (b.turn !== lastTurnSaved) {
+      lastTurnSaved = b.turn;
+      app.autosave();
+    }
+    const u = unit(selected);
+    if (!u || u.state !== "active" || (u.ap === 0 && activeAllies().some((x) => x.ap > 0))) {
+      const next = activeAllies().find((x) => x.ap > 0);
+      selected = next?.id ?? (u?.state === "active" ? u.id : undefined);
+    }
+    refreshReach();
+    refreshUi();
+  };
+
+  const showEnd = () => {
+    endShown = true;
+    for (const id of shownHints) if (!app.meta.seenHints.includes(id)) app.meta.seenHints.push(id);
+    app.persistMeta();
+    const res = b.result;
+    const out = b.units.filter((u) => u.side === "ally" && u.state === "out");
+    const lost = b.units.filter((u) => u.side === "ally" && u.state === "stone");
+    const brought = out.flatMap((u) => u.cargo.map((it) => cargoLine(it)));
+    audio.setMood(res === "escaped" ? "hub" : "over");
+    openDialog(
+      "end",
+      h("p", { class: "kicker" }, m.name),
+      h("h3", null, res === "escaped" ? "母脚へ戻った" : res === "leaderLost" ? "先導が潮に呑まれた" : "誰も戻らなかった"),
+      h(
+        "dl",
+        null,
+        h("dt", null, "戻った殻"),
+        h("dd", null, out.map((u) => u.name).join("、") || "なし"),
+        lost.length ? h("dt", null, "石になった") : null,
+        lost.length ? h("dd", null, lost.map((u) => u.name).join("、")) : null,
+        h("dt", null, "持ち帰る荷"),
+        h("dd", null, brought.join("、") || "なし"),
+      ),
+      h(
+        "div",
+        { class: "dlg-actions" },
+        h(
+          "button",
+          {
+            class: "btn primary",
+            onclick: () => {
+              endBattle(c);
+              app.sync();
+            },
+          },
+          "甲板へ",
+        ),
+      ),
+    );
+  };
+
+  const playSoundForShot = (ev: Extract<BattleEventSnap, { t: "shot" }>) => {
+    if (ev.melee) audio.play("melee");
+    else if (ev.weapon.includes("砲")) audio.play("cannon");
+    else audio.play("shot");
+  };
+
+  const startNext = () => {
+    const ev = queue.shift();
+    if (!ev) {
+      anim = null;
+      onIdle();
+      return;
+    }
+    const sp = app.animScale;
+    let dur = 0.3;
+    const prev = disp;
+    switch (ev.t) {
+      case "move":
+        dur = (Math.max(1, ev.path.length - 1) * 0.12) / sp;
+        break;
+      case "shot":
+        dur = 0.62 / sp;
+        playSoundForShot(ev);
+        {
+          const a = prev.units.find((u) => u.id === ev.unit);
+          const t = prev.units.find((u) => u.id === ev.target);
+          if (a && t) fx.push({ k: "tracer", x1: a.x, y1: a.y, x2: t.x, y2: t.y, hit: ev.hit, melee: ev.melee, t0: now, dur: dur * 0.55 });
+        }
+        break;
+      case "stone":
+        dur = 0.7 / sp;
+        audio.play("stone");
+        {
+          const u = prev.units.find((x) => x.id === ev.unit) ?? ev.snap.units.find((x) => x.id === ev.unit);
+          if (u) fx.push({ k: "crack", x: u.x, y: u.y, t0: now, dur });
+          if (u) fx.push({ k: "text", x: u.x, y: u.y, text: "石化", color: P.ink2, t0: now, dur: 1.2, size: 18 });
+        }
+        break;
+      case "tide":
+        dur = 0.8 / sp;
+        if (ev.after.some((a, i) => a < ev.before[i]!)) audio.play("tide");
+        break;
+      case "call":
+        dur = 0.9 / sp;
+        audio.play("call");
+        fx.push({ k: "rows", rows: ev.rows, t0: now, dur });
+        break;
+      case "wall":
+        dur = 0.5 / sp;
+        audio.play("tide");
+        for (const cell of ev.cells) fx.push({ k: "ring", x: cell.x, y: cell.y, t0: now, dur, color: P.tideEdge });
+        break;
+      case "spawn": {
+        dur = 0.45 / sp;
+        const u = ev.snap.units.find((x) => x.id === ev.unit);
+        if (u) fx.push({ k: "ring", x: u.x, y: u.y, t0: now, dur, color: u.side === "ally" ? P.ochre : P.red });
+        break;
+      }
+      case "extract": {
+        dur = 0.5 / sp;
+        audio.play("extract");
+        const u = prev.units.find((x) => x.id === ev.unit);
+        if (u) fx.push({ k: "ring", x: u.x, y: u.y, t0: now, dur, color: P.red });
+        if (u) fx.push({ k: "text", x: u.x, y: u.y, text: u.side === "ally" ? "離脱" : "逃走", color: P.red, t0: now, dur: 1, size: 16 });
+        break;
+      }
+      case "pickup":
+      case "pull":
+      case "carry":
+      case "drop":
+        dur = 0.3 / sp;
+        audio.play("pickup");
+        break;
+      case "overwatch": {
+        dur = 0.3 / sp;
+        const u = prev.units.find((x) => x.id === ev.unit);
+        if (u) fx.push({ k: "text", x: u.x, y: u.y, text: "構え", color: P.ink, t0: now, dur: 0.8, size: 15 });
+        break;
+      }
+      case "mend": {
+        dur = 0.4 / sp;
+        const u = prev.units.find((x) => x.id === ev.target);
+        if (u) fx.push({ k: "text", x: u.x, y: u.y, text: `+${ev.amount}`, color: P.olive, t0: now, dur: 1, size: 18 });
+        break;
+      }
+      case "eject": {
+        dur = 0.4 / sp;
+        const u = ev.snap.units.find((x) => x.id === ev.unit);
+        if (u) fx.push({ k: "text", x: u.x, y: u.y, text: "脱出", color: P.ochre, t0: now, dur: 1.1, size: 16 });
+        break;
+      }
+      case "phase":
+        dur = ev.phase === "ally" ? 0.7 / sp : 0.35 / sp;
+        if (ev.phase === "ally") {
+          banner = { text: `第${b.turn}番`, sub: "こちらの番", t0: now };
+          audio.play("turn");
+        } else if (ev.phase === "enemy") banner = { text: "相手の番", sub: "", t0: now };
+        break;
+    }
+    anim = { ev, t0: now, dur, prev, hitDone: false };
+  };
+
+  const finishAnim = () => {
+    if (!anim) return;
+    disp = anim.ev.snap;
+    front = [...disp.front];
+    anim = null;
+  };
+
+  const posMap = () => {
+    const pos = new Map<string, { x: number; y: number; facing: number }>();
+    if (anim?.ev.t === "move") {
+      const ev = anim.ev;
+      const p = Math.min(1, (now - anim.t0) / anim.dur);
+      const segs = ev.path.length - 1;
+      if (segs > 0) {
+        const f = p * segs;
+        const i = Math.min(segs - 1, Math.floor(f));
+        const a = ev.path[i]!;
+        const z = ev.path[i + 1]!;
+        const k = f - i;
+        pos.set(ev.unit, { x: a.x + (z.x - a.x) * k, y: a.y + (z.y - a.y) * k, facing: Math.atan2(z.y - a.y, z.x - a.x) });
+      }
+    }
+    return pos;
+  };
+
+  let lastStepTile = -1;
+
+  const tick = () => {
+    if (!anim) {
+      if (queue.length) startNext();
+      return;
+    }
+    const p = (now - anim.t0) / anim.dur;
+    const ev = anim.ev;
+    if (ev.t === "move") {
+      const tile = Math.floor(p * (ev.path.length - 1));
+      if (tile !== lastStepTile) {
+        lastStepTile = tile;
+        audio.play("step");
+      }
+    }
+    if (ev.t === "shot" && !anim.hitDone && p > 0.5) {
+      anim.hitDone = true;
+      const t = ev.snap.units.find((u) => u.id === ev.target) ?? anim.prev.units.find((u) => u.id === ev.target);
+      if (t) {
+        if (ev.hit) {
+          audio.play("hit");
+          fx.push({ k: "burst", x: t.x, y: t.y, t0: now, dur: 0.45, big: ev.destroyed.length > 0 });
+          fx.push({
+            k: "text",
+            x: t.x,
+            y: t.y,
+            text: `${SLOT_NAME[ev.redirected ?? ev.slot]} −${ev.dmg}${ev.destroyed.length ? "　壊" : ""}`,
+            color: P.red,
+            t0: now,
+            dur: 1.1,
+            size: 17,
+          });
+          if (ev.destroyed.length && app.settings.shake) shake = 7;
+        } else {
+          audio.play("miss");
+          fx.push({ k: "text", x: t.x, y: t.y, text: "外れ", color: P.ink2, t0: now, dur: 0.9, size: 15 });
+        }
+        if (ev.downed) {
+          audio.play("down");
+          fx.push({ k: "splat", x: t.x, y: t.y, t0: now, dur: 0.8 });
+          if (app.settings.shake) shake = 10;
+        }
+      }
+      disp = ev.snap;
+    }
+    if (ev.t === "tide") {
+      const k = Math.min(1, p);
+      front = ev.before.map((bf, i) => bf + (ev.after[i]! - bf) * k);
+    }
+    if (p >= 1) {
+      lastStepTile = -1;
+      finishAnim();
+      if (queue.length) startNext();
+      else onIdle();
+    }
+  };
+
+  const handleClick = (x: number, y: number) => {
+    if (busy() || mode.k === "dialog") return;
+    if (!inside(b, x, y)) {
+      selectUnit(undefined);
+      return;
+    }
+    const u = unit(selected);
+    const there = b.units.find((t) => t.state === "active" && t.x === x && t.y === y);
+    if (mode.k === "pull" && u) {
+      const pk = pullTargets(u).find((p) => p.x === x && p.y === y);
+      if (pk) {
+        if (run({ t: "pull", unit: u.id, weapon: weapons(u).find((w) => w.w.pull)!.slot, pickup: pk.id })) audio.play("pickup");
+      } else {
+        mode = { k: "idle" };
+        refreshReach();
+        refreshUi();
+      }
+      return;
+    }
+    if (mode.k === "mend" && u) {
+      if (there && mendTargets(u).includes(there)) openMend(u, there);
+      else {
+        mode = { k: "idle" };
+        refreshUi();
+      }
+      return;
+    }
+    if (there?.side === "ally") {
+      selectUnit(there.id);
+      return;
+    }
+    if (there?.side === "enemy" && u) {
+      if (weapons(u).some((w) => canAttack(b, u, w.slot, there))) startTarget(there);
+      else {
+        audio.play("deny");
+        app.toast(u.ap < 1 ? "行動が残っていない" : "届かない、または見通せない", "warn");
+      }
+      return;
+    }
+    if (u && mode.k === "target") {
+      mode = { k: "idle" };
+      refreshReach();
+      refreshUi();
+      return;
+    }
+    const pk = b.pickups.find((p) => p.x === x && p.y === y);
+    if (u && pk && adjacentOrSame(u.x, u.y, pk.x, pk.y) && u.ap >= 1 && !u.foot) {
+      openPickup(u, pk);
+      return;
+    }
+    if (u && reach && reach.has(idx(b, x, y)) && !(x === u.x && y === u.y)) {
+      run({ t: "move", unit: u.id, x, y });
+      return;
+    }
+  };
+
+  const onPointerMove = (e: PointerEvent) => {
+    const t = view.tileAt(e.clientX, e.clientY);
+    const nh = t && inside(b, t.x, t.y) ? t : null;
+    const changed = nh?.x !== hover?.x || nh?.y !== hover?.y;
+    hover = nh;
+    if (changed) {
+      if (mode.k !== "target") refreshUi();
+      updateTip(e.clientX, e.clientY);
+    } else positionTip(e.clientX, e.clientY);
+  };
+
+  const positionTip = (cx: number, cy: number) => {
+    tip.style.transform = `translate(${Math.min(app.w - 260, cx + 18)}px, ${Math.min(app.h - 120, cy + 18)}px)`;
+  };
+
+  const updateTip = (cx: number, cy: number) => {
+    if (!hover || busy()) {
+      tip.classList.remove("on");
+      return;
+    }
+    const { x, y } = hover;
+    const lines: string[] = [];
+    const isTide = x >= Math.ceil(front[y]!);
+    if (isTide) lines.push("潮　入れば石になる");
+    else {
+      lines.push(TERRAIN_INFO[terrainAt(b, x, y)] ?? "");
+      if (b.height[idx(b, x, y)]! > 0) lines.push("高台　撃ち下ろしは命中+10");
+      if (b.extract[idx(b, x, y)]) lines.push("朱の破線　ここで離脱できる");
+      const k = tideTurnsAt(x, y);
+      if (k) lines.push(k === 1 ? "次の番に潮が来る" : `${k}番後に潮が来る`);
+    }
+    const u = unit(selected);
+    if (u && reach?.has(idx(b, x, y)) && !(u.x === x && u.y === y)) {
+      const path = pathTo(b, reach, x, y);
+      lines.push(`ここまで歩く（${path.length - 1}升）`);
+    }
+    tip.replaceChildren(h("b", null, `${String.fromCharCode(65 + x)}${y + 1}`), ...lines.map((l) => h("span", null, l)));
+    tip.classList.add("on");
+    positionTip(cx, cy);
+  };
+
+  const onDown = (e: PointerEvent) => {
+    if ((e.target as HTMLElement).id !== "bt-hit") return;
+    if (e.button === 2) {
+      if (mode.k !== "idle") {
+        mode = { k: "idle" };
+        refreshReach();
+        refreshUi();
+      } else selectUnit(undefined);
+      return;
+    }
+    const t = view.tileAt(e.clientX, e.clientY);
+    if (t) handleClick(t.x, t.y);
+  };
+
+  return {
+    mood: b.units.some((u) => u.ai === "boss") ? "boss" : "battle",
+    mount(_app, el) {
+      el.className = "battle-screen";
+      top = h("header", { class: "bt-top" });
+      left = h("aside", { class: "bt-left" });
+      right = h("aside", { class: "bt-right" });
+      actions = h("nav", { class: "bt-actions" });
+      logEl = h("ol", { class: "bt-log" });
+      hintEl = h("div", { class: "bt-hint" });
+      tip = h("div", { class: "bt-tip" });
+      dialog = h("div", { class: "bt-dialog" });
+      bannerEl = h("div", { class: "bt-banner" });
+      const hit = h("div", { id: "bt-hit", class: "bt-hit", oncontextmenu: (e: Event) => e.preventDefault() });
+      hit.addEventListener("pointermove", onPointerMove);
+      hit.addEventListener("pointerdown", onDown);
+      hit.addEventListener("pointerleave", () => {
+        hover = null;
+        tip.classList.remove("on");
+      });
+      el.append(hit, top, h("div", { class: "bt-leftcol" }, left, logEl), right, hintEl, actions, tip, dialog, bannerEl);
+      refreshForecast();
+      selected = activeAllies()[0]?.id;
+      lastTurnSaved = b.turn;
+      if (b.phase === "enemy") {
+        queue.push(...b.events.splice(0));
+      }
+      if (b.phase === "ended") onIdle();
+      refreshReach();
+      refreshUi();
+      if (b.turn === 1 && b.phase === "ally") banner = { text: m.name, sub: m.intro ?? m.objective, t0: 0.001 };
+    },
+    resize(w, hh) {
+      const side = w > 1100 ? 300 : 240;
+      view.dpr = app.dpr;
+      view.layout(b, w, hh, 96, 92, side);
+    },
+    frame(t) {
+      now = t;
+      if (banner && banner.t0 === 0.001) banner.t0 = t;
+      view.dpr = app.dpr;
+      tick();
+      fx = fx.filter((f) => now - f.t0 < f.dur);
+      shake = Math.max(0, shake - 0.6);
+      const u = unit(selected);
+      const tgt = mode.k === "target" ? mode.target : undefined;
+      const targets = u && !busy() && mode.k !== "dialog" ? new Set(attackables(u).map((x) => x.id)) : undefined;
+      let path: { x: number; y: number }[] | undefined;
+      if (u && reach && hover && reach.has(idx(b, hover.x, hover.y)) && !busy()) path = pathTo(b, reach, hover.x, hover.y);
+      const pickHi =
+        u && mode.k === "pull"
+          ? new Set(pullTargets(u).map((p) => p.id))
+          : u && !busy() && u.ap > 0 && !u.foot
+            ? new Set(pickupsNear(b, u).map((p) => p.id))
+            : undefined;
+      let enemyReach: Set<number> | undefined;
+      const hu = hover
+        ? b.units.find((x) => x.state === "active" && x.side === "enemy" && x.x === hover!.x && x.y === hover!.y)
+        : undefined;
+      if (hu && !busy() && mode.k === "idle") enemyReach = new Set(reachable(b, hu, moveRange(b, hu)).keys());
+      const hint = hintFor();
+      const vm: ViewModel = {
+        b,
+        snap: disp,
+        front,
+        forecast: busy() ? [] : forecast,
+        selected: busy() ? undefined : selected,
+        reach: reach && !busy() ? new Set([...reach.keys()].filter((k) => !(u && k === idx(b, u.x, u.y)))) : undefined,
+        enemyReach,
+        path,
+        targets,
+        target: tgt,
+        hover: hover ?? undefined,
+        pos: posMap(),
+        fx,
+        shake,
+        pickHi,
+        hint: hint?.tile,
+      };
+      view.draw(vm, now);
+      if (banner) {
+        const age = now - banner.t0;
+        const life = banner.sub && b.turn === 1 && banner.text === m.name ? 2.6 : 1.1;
+        if (age > life) {
+          banner = null;
+          bannerEl.classList.remove("on");
+        } else {
+          if (!bannerEl.classList.contains("on") || bannerEl.dataset.text !== banner.text) {
+            bannerEl.dataset.text = banner.text;
+            bannerEl.replaceChildren(h("b", null, banner.text), banner.sub ? h("span", null, banner.sub) : "");
+            bannerEl.classList.add("on");
+          }
+        }
+      }
+      audio.setIntensity(b.units.filter((x) => x.side === "enemy" && x.state === "active").length / 4);
+    },
+    key(e, a) {
+      if (busy()) return a === "fast";
+      if (mode.k === "dialog") {
+        if (a === "cancel") {
+          if (!endShown) closeDialog();
+          refreshUi();
+          return true;
+        }
+        if (a === "confirm") {
+          const btn = dialog.querySelector<HTMLButtonElement>("button.primary:not([disabled])");
+          btn?.click();
+          return true;
+        }
+        return false;
+      }
+      if (mode.k === "target") {
+        const d = Number(e.key);
+        const t = unit(mode.target);
+        if (t && d >= 1 && d <= 5) {
+          const s = targetableSlots(t)[d - 1];
+          if (s) fireAt(s);
+          return true;
+        }
+        if (t && (e.code === "ArrowDown" || e.code === "ArrowUp")) {
+          const n = targetableSlots(t).length;
+          mode.row = (mode.row + (e.code === "ArrowDown" ? 1 : -1) + n) % n;
+          refreshUi();
+          return true;
+        }
+        if (t && a === "confirm") {
+          const s = targetableSlots(t)[mode.row];
+          if (s) fireAt(s);
+          return true;
+        }
+      }
+      if (a === "cancel") {
+        if (mode.k !== "idle") {
+          mode = { k: "idle" };
+          refreshReach();
+          refreshUi();
+          return true;
+        }
+        return false;
+      }
+      if (a === "nextUnit") {
+        cycleUnit(e.shiftKey ? -1 : 1);
+        return true;
+      }
+      if (a === "prevUnit") {
+        cycleUnit(-1);
+        return true;
+      }
+      if (a === "endTurn") {
+        endTurn();
+        return true;
+      }
+      if (a) {
+        const act = actionsFor(unit(selected)).find((x) => x.id === a);
+        if (act) {
+          if (act.enabled) {
+            audio.play("click");
+            act.on();
+          } else {
+            audio.play("deny");
+            if (act.why) app.toast(act.why, "warn");
+          }
+          return true;
+        }
+      }
+      return false;
+    },
+  };
+}
