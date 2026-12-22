@@ -23,6 +23,7 @@ import {
   type Command,
   type Reach,
   gateClosed,
+  gateMendTurn,
   gateTargets,
   gateWeapons,
 } from "../../core/battle.ts";
@@ -511,10 +512,22 @@ export function battleScreen(app: App): Screen {
               },
               h("span", { class: "check" }, chosen.has(i) ? "■" : "□"),
               h("span", { class: "name" }, cargoLine(it)),
-              h("span", { class: "w" }, `重さ ${w}`),
+              h("span", { class: "w" }, it.kind === "part" ? `重さ ${w}　潮+${(part(it.def).weight / 60).toFixed(2)}/日` : `重さ ${w}`),
             );
           }),
         ),
+        [...chosen].some((i) => pk.items[i]?.kind === "part")
+          ? h(
+              "p",
+              { class: "muted" },
+              `選んだ部位を母脚の予備に積むと、潮は1日に${(
+                [...chosen].reduce((a, i) => {
+                  const it = pk.items[i]!;
+                  return a + (it.kind === "part" ? part(it.def).weight : 0);
+                }, 0) / 60
+              ).toFixed(2)}日ぶん速く寄る。殻に付ければ重さは潮を呼ばない。`,
+            )
+          : null,
         u.cargo.length
           ? h(
               "div",
@@ -927,6 +940,13 @@ export function battleScreen(app: App): Screen {
         h("span", { class: "lbl" }, "潮"),
         h("span", null, maxAdv > 0 ? `この番の終わりに最大${maxAdv}升進む` : tideLater()),
         b.tide.pending ? h("span", { class: "red" }, "　角に招かれた列が2升進む") : null,
+        gateMendTurn(b) !== null
+          ? h(
+              "span",
+              { class: "red" },
+              gateMendTurn(b) === b.turn ? "　崩れた門はこの番の終わりに立ち直る" : `　崩れた門は第${gateMendTurn(b)}番の終わりに立ち直る`,
+            )
+          : null,
       ),
       h(
         "div",

@@ -347,6 +347,14 @@ export function gateWeapons(b: Battle, u: Unit) {
   return weapons(u).filter((w) => gateTargets(b, u, w.slot).length > 0);
 }
 
+export function gateMendTurn(b: Battle): number | null {
+  if (!b.gate?.length || !b.units.some((u) => u.ai === "boss" && u.state === "active" && intact(u, "back"))) return null;
+  const broken = b.gate.filter((i) => b.terrain[i] !== "gate");
+  if (!broken.length) return null;
+  const first = Math.min(...broken.map((i) => (b.gateFell?.[i] ?? 0) + 1));
+  return Math.max(b.turn, Math.max(0, b.tide.lastWall) + 4, first);
+}
+
 export function gateClosed(b: Battle): boolean {
   return (b.gate ?? []).some((i) => b.terrain[i] === "gate");
 }
@@ -371,7 +379,7 @@ function openGate(b: Battle, felled: boolean) {
 export function mendGate(b: Battle): { x: number; y: number }[] {
   const cells: { x: number; y: number }[] = [];
   for (const i of b.gate ?? []) {
-    if (b.terrain[i] === "gate") continue;
+    if (b.terrain[i] === "gate" || (b.gateFell?.[i] ?? -1) >= b.turn) continue;
     const x = i % b.w;
     const y = Math.floor(i / b.w);
     if (unitAt(b, x, y) || b.pickups.some((p) => p.x === x && p.y === y)) continue;
@@ -640,7 +648,10 @@ export function apply(b: Battle, c: Command): string | null {
       const i = idx(b, c.x, c.y);
       b.pillarHp[i] = Math.max(0, b.pillarHp[i]! - w.dmg);
       const fell = b.pillarHp[i] === 0;
-      if (fell) setTerrain(b, i, "rubble");
+      if (fell) {
+        setTerrain(b, i, "rubble");
+        b.gateFell = { ...b.gateFell, [i]: b.turn };
+      }
       u.ap = 0;
       u.facing = Math.atan2(c.y - u.y, c.x - u.x);
       b.stats.shots++;

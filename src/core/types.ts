@@ -180,6 +180,7 @@ export type Battle = {
   height: number[];
   pillarHp: number[];
   gate?: number[];
+  gateFell?: Record<number, number>;
   rev?: number;
   extract: boolean[];
   units: Unit[];
