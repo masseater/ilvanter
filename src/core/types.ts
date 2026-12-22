@@ -124,6 +124,7 @@ export type TideState = {
   start: number;
   acc: number;
   rate: number;
+  surge?: number;
   delay: number;
   jitter: number[];
   extra: number[];

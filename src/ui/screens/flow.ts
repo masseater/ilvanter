@@ -11,12 +11,13 @@ import {
   partByUid,
   passKeepers,
   tidePerDay,
-  tidePress,
+  battlePress,
   travelDays,
   type Campaign,
 } from "../../core/campaign.ts";
 import { backToHub, deploy, leaveResult, travel } from "../../core/flow.ts";
-import { readHead } from "../../core/save.ts";
+import { readHead, readSave } from "../../core/save.ts";
+import { tidePlanNote } from "../../core/battle.ts";
 import { mission } from "../../data/missions.ts";
 import { ENEMIES, part } from "../../data/parts.ts";
 import { ROUTE, node, type RouteNode } from "../../data/route.ts";
@@ -398,7 +399,7 @@ export function routeScreen(app: App): Screen {
   };
 }
 
-function drawMissionPreview(cv: HTMLCanvasElement, missionId: string, maxW = 420) {
+function drawMissionPreview(cv: HTMLCanvasElement, missionId: string, maxW = 420, shift = 0) {
   const m = mission(missionId);
   const w = m.map[0]!.length;
   const hh = m.map.length;
@@ -438,7 +439,7 @@ function drawMissionPreview(cv: HTMLCanvasElement, missionId: string, maxW = 420
         g.fillRect(X, Y, ts, ts);
       }
     }
-  const start = m.tide.start;
+  const start = m.tide.start - shift;
   g.fillStyle = P.tide;
   for (let y = 0; y < hh; y++) {
     const fx = Math.min(w, start);
@@ -540,14 +541,15 @@ export function deployScreen(app: App): Screen {
   const gathered = mid === "pass" ? passKeepers(c) : 0;
   if (gathered) enemyCount.set("keeper", (enemyCount.get("keeper") ?? 0) + gathered);
   if (mid === "pass" && c.relics.includes("chart")) enemyCount.set("keeper", (enemyCount.get("keeper") ?? 1) - 1);
-  const press = tidePress(c);
+  const press = battlePress(c, mid);
+  const pressNote = tidePlanNote(press);
   const westExit = m.extract === "west";
   return {
     mood: "hub",
     mount(_app, el) {
       el.className = "deploy-screen";
       const cv = document.createElement("canvas");
-      drawMissionPreview(cv, mid, Math.min(420, app.w - 32));
+      drawMissionPreview(cv, mid, Math.min(420, app.w - 32), press.shift);
       list = h("div", { class: "deploy-list" });
       go = h(
         "button",
@@ -590,7 +592,7 @@ export function deployScreen(app: App): Screen {
           mid === "pass" && c.relics.includes("chart")
             ? h("p", { class: "muted" }, "峠の見取り図で、潮守の1体を避ける道が分かっている。")
             : null,
-          press ? h("p", { class: "red" }, `潮が母脚の背後まで来ている。この戦場の潮は${press}升近くから始まる。`) : null,
+          pressNote ? h("p", { class: "red" }, pressNote) : null,
         ),
         h(
           "section",
@@ -822,6 +824,11 @@ export function gameOverScreen(app: App): Screen {
   const c = app.c!;
   const reason = c.stage.t === "gameOver" ? c.stage.reason : "";
   const auto = readHead(app.kv, "auto");
+  const sortie = readSave(app.kv, "sortie");
+  const retry =
+    sortie && sortie.campaign.seed === c.seed && sortie.campaign.cycle === c.cycle && sortie.campaign.stage.t === "deploy"
+      ? { day: sortie.campaign.day, name: mission(sortie.campaign.stage.mission).name }
+      : null;
   return {
     mood: "over",
     mount(_app, el) {
@@ -837,10 +844,17 @@ export function gameOverScreen(app: App): Screen {
             "div",
             { class: "dlg-actions" },
             h("button", { class: "btn", onclick: () => app.toTitle() }, "表題へ"),
+            retry
+              ? h(
+                  "button",
+                  { class: "btn primary", onclick: () => app.load("sortie") },
+                  `「${retry.name}」の出撃前から（${retry.day}日目）`,
+                )
+              : null,
             auto && auto !== "broken"
               ? h(
                   "button",
-                  { class: "btn primary", onclick: () => app.load("auto") },
+                  { class: retry ? "btn" : "btn primary", onclick: () => app.load("auto") },
                   `最後の自動記録から（${auto.day}日目　${auto.stage}）`,
                 )
               : null,

@@ -863,7 +863,7 @@ export function battleScreen(app: App): Screen {
       if (allies.every((u) => u.ap === 0))
         return { id: "t-end", text: `［番を終える${app.key("endTurn")}］。1の付いた升は、この番の終わりに潮に呑まれる` };
     }
-    if (onlyFootLeft(b)) return { id: "retreat", text: "動ける殻はもう無い。［退く］で徒歩の者を西へ歩かせ、戦いを畳む" };
+    if (onlyFootLeft(b)) return { id: "retreat", text: "動ける殻はもう無い。［退く］で徒歩の者を戻り口まで歩かせ、戦いを畳む" };
     if (allies.some((u) => u.foot) && !seen("foot"))
       return { id: "foot", text: `殻を失った乗り手は歩いて逃げられる。隣の僚機で［背負う${app.key("carry")}］` };
     if (b.pickups.some((p) => p.items.some((i) => i.kind === "part")) && !seen("wreck"))
