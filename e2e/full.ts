@@ -22,9 +22,9 @@ lines.push(
   "ヘッドレスの Chromium で、ビルド済みのゲームを `node e2e/full.ts` が操作した結果。自動操作の各手順のあと実際の画面を組み直して描くので、画面の組み立てで起きる例外もここで拾う。",
   "",
 );
-lines.push("## 5つの方針で開始から終わりまで", "", "| 方針 | 種 | 結末 | 日数 | 戦闘 | 経路 |", "|---|---|---|---|---|---|");
-const names = ["突撃", "解体", "慎重", "強欲", "読み"];
-for (let p = 0; p < 5; p++)
+lines.push("## 6つの方針で開始から終わりまで", "", "| 方針 | 種 | 結末 | 日数 | 戦闘 | 経路 |", "|---|---|---|---|---|---|");
+const names = ["突撃", "解体", "慎重", "強欲", "読み", "避け"];
+for (let p = 0; p < names.length; p++)
   for (const seed of [11, 23]) {
     const r = (await call(`window.__ilv.autoplay(${p}, ${seed}, true)`)) as {
       end: string;
@@ -85,7 +85,7 @@ lines.push(
 lines.push("", "これはヘッドレスの Chromium での値で、人の手で遊んだ実機の計測ではない。実機での計測は未計測。", "");
 const mem = (await call(`performance.memory ? performance.memory.usedJSHeapSize : null`)) as number | null;
 lines.push(
-  `ここまで10回の通しと4回の読み込みを1つのページで続けた後の JS ヒープ使用量: ${mem ? (mem / 1048576).toFixed(1) + "MB" : "取得できず"}。`,
+  `ここまで12回の通しと4回の読み込みを1つのページで続けた後の JS ヒープ使用量: ${mem ? (mem / 1048576).toFixed(1) + "MB" : "取得できず"}。`,
   "",
 );
 

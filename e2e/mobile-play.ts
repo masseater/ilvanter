@@ -6,10 +6,14 @@ const url = process.argv[2] ?? "http://localhost:4173/";
 const policy = Number(process.argv[3] ?? 4);
 const seed = Number(process.argv[4] ?? 11);
 const out = process.argv[5] ?? "out/mobile-play";
-const deviceName = process.env.DEV ?? "iPhone 15";
+const desk = !!process.env.DESK;
+const deviceName = desk ? "デスクトップ 1440×900（マウス）" : (process.env.DEV ?? "iPhone 15");
+const T = desk ? "click" : "tap";
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ ...devices[deviceName], deviceScaleFactor: 1 });
+const ctx = desk
+  ? await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  : await browser.newContext({ ...devices[deviceName], deviceScaleFactor: 1 });
 const page = await ctx.newPage();
 const cdp = await ctx.newCDPSession(page);
 const errors: string[] = [];
@@ -23,7 +27,11 @@ const ev = <T>(f: string, ...args: unknown[]) =>
 const stage = () => ev<string>("stage");
 const wait = (ms: number) => page.waitForTimeout(ms);
 const tapAt = async (x: number, y: number) => {
-  await page.touchscreen.tap(x, y);
+  if (desk) {
+    await page.mouse.move(x, y);
+    await page.waitForTimeout(60);
+    await page.mouse.click(x, y);
+  } else await page.touchscreen.tap(x, y);
   await wait(220);
 };
 const swipe = async (x: number, y1: number, y2: number) => {
@@ -39,7 +47,7 @@ const swipe = async (x: number, y1: number, y2: number) => {
 const tapText = async (sel: string, text: string) => {
   const el = page.locator(sel, { hasText: text }).first();
   if (!(await el.count()) || !(await el.isVisible()) || (await el.isDisabled())) return false;
-  await el.tap();
+  await el[T]();
   await wait(250);
   return true;
 };
@@ -53,17 +61,20 @@ const stats = {
   lowerNoFire: 0,
   passThrough: 0,
   steps: 0,
+  walkOnCargo: 0,
   missions: [] as string[],
 };
 
 const view = async () =>
-  page.evaluate(() => {
-    const top = document.querySelector(".bt-top")?.getBoundingClientRect().bottom ?? 0;
-    const acts = document.querySelector(".bt-actions")?.getBoundingClientRect().top ?? innerHeight;
-    const left = document.querySelector(".bt-leftcol")?.getBoundingClientRect().top ?? innerHeight;
-    const sheet = document.querySelector(".bt-right.on")?.getBoundingClientRect().top ?? innerHeight;
-    return { top: top + 12, bottom: Math.min(acts, left, sheet) - 12, mid: innerWidth / 2 };
-  });
+  desk
+    ? page.evaluate(() => ({ top: 0, bottom: innerHeight, mid: innerWidth / 2 }))
+    : page.evaluate(() => {
+        const top = document.querySelector(".bt-top")?.getBoundingClientRect().bottom ?? 0;
+        const acts = document.querySelector(".bt-actions")?.getBoundingClientRect().top ?? innerHeight;
+        const left = document.querySelector(".bt-leftcol")?.getBoundingClientRect().top ?? innerHeight;
+        const sheet = document.querySelector(".bt-right.on")?.getBoundingClientRect().top ?? innerHeight;
+        return { top: top + 12, bottom: Math.min(acts, left, sheet) - 12, mid: innerWidth / 2 };
+      });
 const tile = async (x: number, y: number) => {
   for (let i = 0; i < 6; i++) {
     const p = await ev<{ x: number; y: number }>("tile", x, y);
@@ -125,7 +136,7 @@ async function battleLoop() {
   while ((await stage()) === "battle" && guard++ < 400) {
     const end = page.locator(".bt-dialog.end button.primary");
     if (await end.count()) {
-      await end.first().tap();
+      await end.first()[T]();
       await wait(600);
       return;
     }
@@ -137,7 +148,7 @@ async function battleLoop() {
     }
     const retreat = page.locator(".bt-actions button", { hasText: "退く" });
     if (await retreat.count()) {
-      await retreat.first().tap();
+      await retreat.first()[T]();
       await wait(800);
       await idle();
       continue;
@@ -152,7 +163,7 @@ async function battleLoop() {
     if (cmd.t === "endTurn") {
       await act("番を終える");
       const confirm = page.locator(".bt-dialog.confirm-end button.primary");
-      if (await confirm.count()) await confirm.first().tap();
+      if (await confirm.count()) await confirm.first()[T]();
       await wait(400);
       await idle();
       continue;
@@ -163,7 +174,17 @@ async function battleLoop() {
         (o) => o.state === "active" && o.id !== cmd.unit && Math.abs(o.x - cmd.ux) + Math.abs(o.y - cmd.uy) === 1,
       );
       await tapTile(cmd.x!, cmd.y!);
-      await tapTile(cmd.x!, cmd.y!);
+      const walkOver = async () => {
+        const w = page.locator(".bt-dialog.pickup.open button", { hasText: "拾わずにこの升へ歩く" });
+        if (!(await w.count())) return false;
+        await w.first()[T]();
+        stats.walkOnCargo++;
+        return true;
+      };
+      if (!(await walkOver()) && !desk) {
+        await tapTile(cmd.x!, cmd.y!);
+        await walkOver();
+      }
       await wait(400);
       await idle();
       const after = (await battle())?.units.find((u) => u.id === cmd.unit);
@@ -186,7 +207,7 @@ async function battleLoop() {
       }
       const row = page.locator(".aim-rows li").nth(cmd.row ?? 0);
       if (await row.count()) {
-        await row.tap();
+        await row[T]();
         stats.taps++;
       }
       await wait(500);
@@ -198,7 +219,7 @@ async function battleLoop() {
       if (await dlg.count()) {
         const tabs = dlg.locator(".tabs .chip");
         if ((await tabs.count()) > 1) {
-          await tabs.nth(cmd.tab ?? 0).tap();
+          await tabs.nth(cmd.tab ?? 0)[T]();
           await wait(150);
         }
         const lists = dlg.locator("ul.cargo-list");
@@ -207,7 +228,7 @@ async function battleLoop() {
           for (let i = 0; i < n; i++) {
             const on = ((await list.locator("li").nth(i).getAttribute("class")) ?? "").split(" ").includes(mark);
             if (on !== want.includes(i)) {
-              await list.locator("li").nth(i).tap();
+              await list.locator("li").nth(i)[T]();
               await wait(120);
             }
           }
@@ -215,8 +236,8 @@ async function battleLoop() {
         await sync(lists.first(), cmd.take ?? [], "on");
         if ((await lists.count()) > 1) await sync(dlg.locator(".leave-box ul.cargo-list"), cmd.leave ?? [], "leave");
         const go = dlg.locator("button.primary");
-        if (await go.isDisabled()) await dlg.locator("button", { hasText: "やめる" }).tap();
-        else await go.tap();
+        if (await go.isDisabled()) await dlg.locator("button", { hasText: "やめる" })[T]();
+        else await go[T]();
         await wait(300);
       }
       await idle();
@@ -239,14 +260,14 @@ async function battleLoop() {
       await tapTile(cmd.tx!, cmd.ty!);
       const names: Record<string, string> = { core: "胴", legs: "脚", armL: "左腕", armR: "右腕", back: "背" };
       const li = page.locator(".bt-dialog.mend li", { hasText: names[(cmd as { slot?: string }).slot ?? ""] ?? "" });
-      if (await li.count()) await li.first().tap();
+      if (await li.count()) await li.first()[T]();
       await wait(300);
       const back = page.locator(".bt-dialog.open button", { hasText: "戻る" });
-      if (await back.count()) await back.first().tap();
+      if (await back.count()) await back.first()[T]();
     } else if (cmd.t === "drop") {
       await act("荷を置く");
       const li = page.locator(".bt-dialog li").nth(cmd.index ?? 0);
-      if (await li.count()) await li.tap();
+      if (await li.count()) await li[T]();
       await wait(300);
     } else {
       log.push(`未対応の操作 ${cmd.t}`);
@@ -258,10 +279,10 @@ async function battleLoop() {
       log.push(`指の操作で変化が無かった: ${JSON.stringify(cmd)}`);
       await page.screenshot({ path: `${out}/stuck-${stats.steps}.png` });
       const dlg = page.locator(".bt-dialog.open button", { hasText: /やめる|戻る/ });
-      if (await dlg.count()) await dlg.first().tap();
+      if (await dlg.count()) await dlg.first()[T]();
       await act("番を終える");
       const confirm = page.locator(".bt-dialog.confirm-end button.primary");
-      if (await confirm.count()) await confirm.first().tap();
+      if (await confirm.count()) await confirm.first()[T]();
       await wait(300);
       await idle();
     }
@@ -270,7 +291,7 @@ async function battleLoop() {
 
 await page.goto(`${url}?seed=${seed}`);
 await wait(2500);
-await page.getByText("初めから").tap();
+await page.getByText("初めから")[T]();
 await wait(1200);
 let shots = 0;
 const snap = async (name: string) => {
@@ -280,15 +301,15 @@ const t0 = Date.now();
 for (let i = 0; i < 3000; i++) {
   const st = await stage();
   if (st === "demoEnd" || st === "gameOver") break;
-  if (Date.now() - t0 > 40 * 60 * 1000) {
-    log.push("40分で打ち切り");
+  if (Date.now() - t0 > 90 * 60 * 1000) {
+    log.push("90分で打ち切り");
     break;
   }
   if (st === "scene") {
     const ch = page.locator(".choice");
     if ((await ch.count()) && (await page.locator(".choices-box.open").count())) {
       const k = await ev<number>("choice", policy, seed);
-      await ch.nth(Math.max(0, k)).tap();
+      await ch.nth(Math.max(0, k))[T]();
       stats.taps++;
     } else {
       await tapAt(200, 330);
@@ -317,14 +338,14 @@ for (let i = 0; i < 3000; i++) {
   if (st === "hub") {
     const rank = page.locator(".rank-opt");
     if (await rank.count()) {
-      await rank.first().tap();
+      await rank.first()[T]();
       await wait(400);
       continue;
     }
     for (let k = 0; k < 6; k++) {
       const fix = page.locator(".hub-main button.mini:not([disabled])", { hasText: "直す" });
       if (!(await fix.count())) break;
-      await fix.first().tap();
+      await fix.first()[T]();
       await wait(200);
     }
     const plan = await ev<string>("hubPlan", policy);

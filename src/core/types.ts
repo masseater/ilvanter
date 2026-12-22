@@ -83,6 +83,7 @@ export type Unit = {
   kills: number;
   born?: number;
   aim?: string;
+  fired?: number;
 };
 
 export type Pickup = {
@@ -198,7 +199,7 @@ export type Battle = {
   difficulty: Difficulty;
   result: null | "escaped" | "wiped" | "leaderLost";
   peopleLost?: string[];
-  stats: { shots: number; hits: number; actions: number };
+  stats: { shots: number; hits: number; actions: number; enemyTurns?: number; quietTurns?: number };
 };
 
 export type Difficulty = "easy" | "normal" | "hard";

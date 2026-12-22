@@ -47,6 +47,7 @@ export class BattleView {
   rot = false;
   panY = 0;
   panMax = 0;
+  extra = 0;
   private panTarget = 0;
   private oy0 = 0;
   private avail = 0;
@@ -96,7 +97,7 @@ export class BattleView {
   }
 
   setPan(v: number) {
-    this.panY = Math.min(this.panMax, Math.max(0, v));
+    this.panY = Math.min(this.panMax + this.extra, Math.max(0, v));
     this.panTarget = this.panY;
     this.oy = this.oy0 - this.panY;
   }
@@ -109,6 +110,21 @@ export class BattleView {
     if (sy - t < m) t = sy - m;
     if (sy - t > this.avail - m) t = sy - this.avail + m;
     this.panTarget = Math.min(this.panMax, Math.max(0, t));
+  }
+
+  reveal(x: number, y: number, limit: number) {
+    if (!this.rot) return;
+    const over = this.center(x, y).y + this.ts * 0.6 - limit;
+    if (over <= 0) return;
+    const want = this.panY + over;
+    this.extra = Math.max(this.extra, want - this.panMax);
+    this.panTarget = Math.min(this.panMax + this.extra, want);
+  }
+
+  focus(x: number) {
+    if (!this.rot || this.panMax <= 0) return;
+    const sy = (this.bw - x - 0.5) * this.ts;
+    this.panTarget = Math.min(this.panMax, Math.max(0, sy - this.avail * 0.45));
   }
 
   tileAt(px: number, py: number): { x: number; y: number } | null {

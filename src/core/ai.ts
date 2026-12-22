@@ -2,6 +2,11 @@ import { part } from "../data/parts.ts";
 import {
   adjacentOrSame,
   aimOf,
+  aimedAt,
+  intentOf,
+  threatReach,
+  stride,
+  silent,
   apply,
   chooseAim,
   canAttack,
@@ -112,8 +117,8 @@ function exposure(b: Battle, u: Unit, x: number, y: number): number {
   let e = 0;
   for (const o of b.units) {
     if (o.state !== "active" || o.side === u.side) continue;
-    if (o.side === "enemy" && aimOf(b, o) !== u) continue;
-    const mp = moveRange(b, o);
+    if (o.side === "enemy" && intentOf(b, o) !== u) continue;
+    const mp = o.side === "enemy" ? stride(b, o) : moveRange(b, o);
     for (const { w } of weapons(o)) {
       const d = cheb(o.x, o.y, x, y);
       if (d > w.max + mp) continue;
@@ -125,8 +130,8 @@ function exposure(b: Battle, u: Unit, x: number, y: number): number {
   return e;
 }
 
-export type AllyPolicy = "assault" | "dismantle" | "cautious" | "greedy" | "tactician";
-export const ALLY_POLICIES: AllyPolicy[] = ["assault", "dismantle", "cautious", "greedy", "tactician"];
+export type AllyPolicy = "assault" | "dismantle" | "cautious" | "greedy" | "tactician" | "evasive";
+export const ALLY_POLICIES: AllyPolicy[] = ["assault", "dismantle", "cautious", "greedy", "tactician", "evasive"];
 
 type Profile = {
   loot: number;
@@ -158,7 +163,32 @@ const PROFILES: Record<AllyPolicy, Profile> = {
   cautious: { loot: 0.4, margin: 4, exposure: 1.4, pref: prefCore, approach: 0.1, rescue: true, overwatch: true, dropForPeople: true },
   greedy: { loot: 2.2, margin: 1, exposure: 0.4, pref: prefCore, approach: 0.5, rescue: true, overwatch: false, dropForPeople: false },
   tactician: { loot: 1, margin: 2, exposure: 0.9, pref: prefAll, approach: 0.6, rescue: true, overwatch: true, dropForPeople: true },
+  evasive: { loot: 1, margin: 2, exposure: 0.9, pref: prefAll, approach: 0.6, rescue: true, overwatch: true, dropForPeople: true },
 };
+
+function evade(b: Battle, u: Unit, forecasts: number[][]): Command | null {
+  const aimers = aimedAt(b, u);
+  if (!aimers.length) return null;
+  if (onExtract(b, u) && b.units.some((o) => o !== u && o.side === u.side && o.state === "active" && !o.foot))
+    return { t: "extract", unit: u.id };
+  if (u.moved) return null;
+  const reach = reachable(b, u);
+  let best: { x: number; y: number; s: number } | null = null;
+  for (const k of reach.keys()) {
+    const x = k % b.w;
+    const y = Math.floor(k / b.w);
+    const tm = tideMargin(b, x, y, forecasts);
+    if (tm <= 1) continue;
+    const gap = Math.min(...aimers.map((e) => cheb(e.x, e.y, x, y) - threatReach(b, e)));
+    const safe = gap > 0;
+    const out = !!b.extract[k];
+    if (!safe && !out) continue;
+    const s = (safe ? 100 : 50) - exitDist(b, x, y) * 0.5 + Math.min(gap, 3);
+    if (!best || s > best.s) best = { x, y, s };
+  }
+  if (!best || (best.x === u.x && best.y === u.y)) return null;
+  return { t: "move", unit: u.id, x: best.x, y: best.y };
+}
 
 function allyAttackValue(b: Battle, policy: AllyPolicy) {
   return (_a: Unit, t: Unit, s: Slot, chance: number, dmg: number) => {
@@ -277,6 +307,10 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
       (x, y) => exitDist(b, x, y, true) * 10,
       (x, y) => (x >= forecasts[0]![y]! ? 500 : 0),
     );
+  }
+  if (policy === "evasive") {
+    const ev = evade(b, u, forecasts);
+    if (ev) return ev;
   }
   if (pr.rescue || policy === "assault") {
     const foot = b.units.find((o) => o.foot && o.state === "active" && o.side === u.side && Math.abs(o.x - u.x) + Math.abs(o.y - u.y) <= 1);
@@ -487,14 +521,22 @@ function edgeDistance(b: Battle, x: number, y: number) {
 
 export function planEnemy(b: Battle, u: Unit) {
   if (u.ai === "boss" && bossAbilities(b, u) && (b.gate ?? []).length) return;
-  const fresh = !aimOf(b, u);
-  if (fresh) {
+  if (silent(b, u) && weapons(u).length) {
+    if (u.ai !== "guard") return;
+    const f = tideForecast(b, 2);
+    if (u.x < f[u.y]!) return;
+  }
+  const lost = u.aim !== undefined && !aimOf(b, u);
+  const unaimed = !aimOf(b, u);
+  if (unaimed) {
     u.aim = chooseAim(b, u);
-    u.ap = Math.min(u.ap, 1);
+    const t = aimOf(b, u);
+    if (lost && t) b.log.push({ turn: b.turn, text: `${u.name}は狙いを${t.name}へ移した。`, tone: "warn" });
   }
   let guard = 0;
+  let struck = false;
   while (u.state === "active" && u.ap > 0 && b.phase !== "ended" && guard++ < 6) {
-    const cmd = chooseEnemyCommand(b, u, fresh);
+    const cmd = chooseEnemyCommand(b, u);
     if (!cmd) break;
     if (cmd.t === "extract") {
       u.state = "out";
@@ -505,10 +547,20 @@ export function planEnemy(b: Battle, u: Unit) {
     const before = u.ap;
     const err = apply(b, cmd);
     if (err || u.ap === before) break;
+    if (cmd.t === "attack") struck = true;
+  }
+  if (!struck && u.ai === "beast" && u.state === "active" && u.ap === 0 && b.phase !== "ended") {
+    const t = aimOf(b, u);
+    if (t) {
+      u.ap = 1;
+      const bite = bestAttack(b, u, enemyPref(b), enemyAttackValue, t);
+      if (bite) apply(b, bite.cmd);
+      u.ap = 0;
+    }
   }
 }
 
-function chooseEnemyCommand(b: Battle, u: Unit, fresh: boolean): Command | null {
+function chooseEnemyCommand(b: Battle, u: Unit): Command | null {
   const allies = active(b, "ally");
   const forecasts = [1, 2, 3].map((k) => tideForecast(b, k));
   const immune = u.ai === "keeper" || u.ai === "boss";
@@ -536,10 +588,11 @@ function chooseEnemyCommand(b: Battle, u: Unit, fresh: boolean): Command | null 
       if (take.length) return { t: "pickup", unit: u.id, pickup: pk.id, take };
     }
   }
-  const target = fresh ? undefined : aimOf(b, u);
+  const target = aimOf(b, u);
   const now = target ? bestAttack(b, u, enemyPref(b), enemyAttackValue, target) : null;
   if (now && (u.moved || u.ai === "guard" || now.ev > 2.5)) return now.cmd;
   if (u.ap < 1) return null;
+  if (u.ai === "guard" && stride(b, u) === 0 && u.x < forecasts[1]![u.y]!) return null;
   const reach = reachable(b, u);
   let best: { x: number; y: number; s: number } | null = null;
   const approach = u.ai === "beast" ? 3 : u.ai === "keeper" ? 2 : u.ai === "boss" ? 1.2 : u.ai === "guard" ? 0 : 0.8;

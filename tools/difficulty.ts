@@ -14,7 +14,7 @@ const LEVELS: [Difficulty, string][] = [
 const lines = [
   "# 難しさごとの通し",
   "",
-  `難しさ3つ × 自動方針5つを各${N}回、全体の通しで走らせた。種は dominance.ts の通しと同じ（5000＋回数）。\`node tools/difficulty.ts ${N}\` で同じ表が出る。勝ちの数え方は[単一の必勝戦法がないことの集計](dominance.md)と同じ。`,
+  `難しさ3つ × 自動方針${CAMPAIGN_POLICIES.length}つを各${N}回、全体の通しで走らせた。種は dominance.ts の通しと同じ（5000＋回数）。\`node tools/difficulty.ts ${N}\` で同じ表が出る。勝ちの数え方は[単一の必勝戦法がないことの集計](dominance.md)と同じ。`,
   "",
   `| 難しさ | ${CAMPAIGN_POLICIES.map((p) => p.name).join(" | ")} |`,
   `|---|${CAMPAIGN_POLICIES.map(() => "---").join("|")}|`,

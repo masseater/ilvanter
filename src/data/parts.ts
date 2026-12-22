@@ -73,6 +73,7 @@ const list: PartDef[] = [
     salvageable: true,
     desc: "白蛇の脚。重く、強い。",
   },
+  { id: "legs_beast_young", name: "仔の脚", slot: "legs", armor: 3, weight: 0, value: 0, mp: 4, carry: 0, salvageable: false, desc: "" },
   { id: "legs_beast", name: "獣の脚", slot: "legs", armor: 4, weight: 0, value: 0, mp: 5, carry: 0, salvageable: false, desc: "" },
 
   {
@@ -89,6 +90,7 @@ const list: PartDef[] = [
   { id: "core_raider", name: "野盗の胴", slot: "core", armor: 9, weight: 6, value: 5, salvageable: true, desc: "" },
   { id: "core_keeper", name: "白殻の胴", slot: "core", armor: 12, weight: 6, value: 8, salvageable: true, desc: "" },
   { id: "core_serpent", name: "白蛇の胴", slot: "core", armor: 22, weight: 9, value: 12, salvageable: true, desc: "" },
+  { id: "core_beast_young", name: "仔の体", slot: "core", armor: 5, weight: 0, value: 0, salvageable: false, desc: "" },
   { id: "core_beast", name: "獣の体", slot: "core", armor: 6, weight: 0, value: 0, salvageable: false, desc: "" },
 
   {
@@ -213,6 +215,17 @@ const list: PartDef[] = [
     weapon: { name: "爪", dmg: 3, min: 1, max: 1, acc: 85, falloffFrom: 1, falloff: 0, melee: true },
     desc: "",
   },
+  {
+    id: "claw_young",
+    name: "仔の爪",
+    slot: "armL",
+    armor: 2,
+    weight: 0,
+    value: 0,
+    salvageable: false,
+    weapon: { name: "爪", dmg: 2, min: 1, max: 1, acc: 80, falloffFrom: 1, falloff: 0, melee: true },
+    desc: "",
+  },
 
   { id: "back_pack", name: "背嚢", slot: "back", armor: 3, weight: 1, value: 1, carry: 3, salvageable: true, desc: "積載＋3。" },
   {
@@ -267,6 +280,14 @@ const enemies: EnemyDef[] = [
     aim: 0,
     parts: { core: "core_beast", legs: "legs_beast", armL: "claw_beast" },
     drops: [{ kind: "supply", what: "scrap", amount: 2 }],
+  },
+  {
+    id: "beast_young",
+    name: "白化獣の仔",
+    ai: "beast",
+    aim: 0,
+    parts: { core: "core_beast_young", legs: "legs_beast_young", armL: "claw_young" },
+    drops: [{ kind: "supply", what: "scrap", amount: 1 }],
   },
   {
     id: "raider_rifle",

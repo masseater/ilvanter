@@ -49,7 +49,7 @@ const est = (a: Agg, k: typeof lo) =>
 
 const L: string[] = ["# 遊ぶ時間の見積もり", ""];
 L.push(
-  `5つの自動方針で各${N}回、デモの始めから終わりまで（または敗北まで）を走らせ、人が画面で行う操作の数を数えた。\`node tools/playtime.ts\` で同じ表が出る。`,
+  `${CAMPAIGN_POLICIES.length}つの自動方針で各${N}回、デモの始めから終わりまで（または敗北まで）を走らせ、人が画面で行う操作の数を数えた。\`node tools/playtime.ts\` で同じ表が出る。`,
   "",
 );
 L.push(
@@ -84,7 +84,7 @@ L.push(
   "",
 );
 L.push(
-  `5方針の平均で、少なめ ${(sumLo / rows.length).toFixed(0)}分、多め ${(sumHi / rows.length).toFixed(0)}分。依頼の60〜90分に対し、初見で1〜2戦をやり直すと上の幅の中ほどから上に寄る。人が実際に遊んで計った時間は未計測。`,
+  `${rows.length}方針の平均で、少なめ ${(sumLo / rows.length).toFixed(0)}分、多め ${(sumHi / rows.length).toFixed(0)}分。依頼の60〜90分に対し、初見で1〜2戦をやり直すと上の幅の中ほどから上に寄る。人が実際に遊んで計った時間は未計測。`,
 );
 writeFileSync("docs/evidence/playtime.md", L.join("\n") + "\n");
 console.log(L.join("\n"));

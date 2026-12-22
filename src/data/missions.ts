@@ -39,8 +39,8 @@ const list: MissionDef[] = [
       { x: 9, y: 6 },
     ],
     enemies: [
-      { x: 13, y: 2, type: "beast" },
-      { x: 13, y: 7, type: "beast" },
+      { x: 13, y: 2, type: "beast_young" },
+      { x: 13, y: 7, type: "beast_young" },
     ],
     reinforcements: [{ turn: 4, x: 13, y: 4, type: "beast" }],
     pickups: [
@@ -270,14 +270,14 @@ const list: MissionDef[] = [
       { x: 14, y: 4 },
     ],
     enemies: [
-      { x: 9, y: 1, type: "beast" },
-      { x: 8, y: 6, type: "beast" },
+      { x: 9, y: 1, type: "beast_young" },
+      { x: 8, y: 6, type: "beast_young" },
       { x: 5, y: 4, type: "beast" },
     ],
     reinforcements: [
-      { turn: 3, x: 15, y: 1, type: "beast" },
+      { turn: 3, x: 15, y: 1, type: "beast_young" },
       { turn: 5, x: 15, y: 7, type: "beast" },
-      { turn: 7, x: 15, y: 4, type: "beast" },
+      { turn: 7, x: 15, y: 4, type: "beast_young" },
     ],
     pickups: [
       { x: 7, y: 3, label: "沈んだ箱", items: [{ kind: "supply", what: "provisions", amount: 9 }] },
@@ -601,6 +601,7 @@ const list: MissionDef[] = [
       { x: 4, y: 1, type: "raider_rifle" },
       { x: 7, y: 7, type: "raider_blade" },
       { x: 3, y: 4, type: "raider_shield" },
+      { x: 2, y: 3, type: "raider_cannon" },
     ],
     reinforcements: [
       { turn: 3, x: 15, y: 4, type: "beast" },

@@ -49,6 +49,7 @@ export type CampaignPolicy = {
   lighten: boolean;
   sorties: number;
   forage: number;
+  battleBy?: Record<string, AllyPolicy>;
 };
 
 export const CAMPAIGN_POLICIES: CampaignPolicy[] = [
@@ -112,6 +113,18 @@ export const CAMPAIGN_POLICIES: CampaignPolicy[] = [
     sorties: 1,
     forage: 2,
   },
+  {
+    name: "避け",
+    battle: "evasive",
+    lane: "mixed",
+    refugees: 1,
+    mio: true,
+    heart: "drop",
+    restAtSpring: false,
+    lighten: true,
+    sorties: 1,
+    forage: 2,
+  },
 ];
 
 export function chooseIndex(
@@ -133,7 +146,14 @@ export function chooseIndex(
   if (id === "elm" && labels.some((l) => l.label.includes("連れて")))
     return [pick("断る"), pick("糧を分ける", "断る"), pick("連れて行く")][p.refugees] ?? 0;
   if (id === "elm") return p.mio ? pick("直す", "断る") : pick("断る");
-  if (id === "night") return p.heart === "keep" && daysUntilCaught(c) >= 2 ? pick("積んだまま") : pick("捨てる");
+  if (id === "night") return p.heart === "keep" && daysUntilCaught(c) >= 2 ? pick("積んだまま") : pick("捨てていく");
+  if (id === "cliff" && labels.some((l) => l.label.includes("支える")))
+    return p.lighten ? pick("予備の部位", "組み直す") : p.battle === "cautious" ? pick("組み直す") : pick("支える");
+  if (id === "cliff" && labels.some((l) => l.label.includes("縄で")))
+    return p.forage >= 2 && daysUntilCaught(c) >= 2.5 ? pick("縄で") : pick("見送");
+  if (id === "marsh") return p.battle === "cautious" || p.battle === "evasive" ? pick("葦原") : pick("浅瀬");
+  if (id === "weir") return p.battle === "cautious" || p.battle === "dismantle" ? pick("閉じる") : pick("開けた");
+  if (id === "tunnel") return p.battle === "cautious" || p.battle === "tactician" ? pick("崩して") : pick("崩さず");
   if (id === "spring") return p.restAtSpring ? pick("休む") : pick("発つ");
   if (id === "pass") return pick("読み上げる");
   if (id === "ashinn" && labels.some((l) => l.label.includes("糧に換える")))
@@ -345,7 +365,8 @@ export function autoplay(c: Campaign, p: CampaignPolicy, seed: number, maxSteps 
       }
       case "battle": {
         let g = 0;
-        while (st.battle.phase !== "ended" && g++ < 80) runAllyTurn(st.battle, p.battle);
+        const ally = p.battleBy?.[st.mission] ?? p.battle;
+        while (st.battle.phase !== "ended" && g++ < 80) runAllyTurn(st.battle, ally);
         if (st.battle.phase !== "ended")
           return {
             end: "stuck",
