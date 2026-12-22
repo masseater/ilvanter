@@ -228,7 +228,7 @@ export function battlePress(c: Campaign, missionId: string): TidePlan {
 }
 
 export function passKeepers(c: Campaign): number {
-  return Math.max(0, Math.min(2, c.day - PASS_GATHER_DAY) - (c.flags.pass_scouted ? 1 : 0));
+  return Math.max(0, Math.min(1, c.day - PASS_GATHER_DAY) - (c.flags.pass_scouted ? 1 : 0));
 }
 
 export function fmtDays(d: number): string {

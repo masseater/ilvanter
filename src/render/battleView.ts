@@ -30,6 +30,7 @@ export type ViewModel = {
   fx: Fx[];
   shake: number;
   pickHi?: Set<string>;
+  gateHi?: Set<number>;
   hint?: { x: number; y: number };
 };
 
@@ -334,6 +335,23 @@ export class BattleView {
         g.stroke();
         break;
       }
+      case "gate": {
+        g.fillStyle = P.tide;
+        g.fillRect(X + ts * 0.12, Y, ts * 0.76, ts);
+        g.strokeStyle = P.tideEdge;
+        g.lineWidth = 1.4;
+        g.strokeRect(X + ts * 0.12, Y + 0.5, ts * 0.76, ts - 1);
+        g.lineWidth = 0.8;
+        for (let i = 0; i < 4; i++) {
+          const yy = Y + ts * (0.18 + i * 0.22);
+          g.beginPath();
+          g.moveTo(X + ts * 0.12, yy);
+          g.lineTo(X + ts * (0.4 + r(i) * 0.2), yy + ts * (r(i + 4) - 0.5) * 0.08);
+          g.lineTo(X + ts * 0.88, yy);
+          g.stroke();
+        }
+        break;
+      }
       case "pillar": {
         g.fillStyle = P.tide;
         g.strokeStyle = P.tideEdge;
@@ -501,6 +519,7 @@ export class BattleView {
     this.drawTide(m, now);
 
     for (const p of snap.pickups) this.drawPickup(p, now, m.pickHi?.has(p.id) ?? false);
+    this.drawGate(m, now);
 
     if (m.path && m.path.length > 1) {
       g.strokeStyle = P.ink;
@@ -633,6 +652,35 @@ export class BattleView {
       }
     }
     g.stroke();
+  }
+
+  private drawGate(m: ViewModel, now: number) {
+    const { b, snap } = m;
+    if (!b.gate?.length) return;
+    const g = this.g;
+    const ts = this.ts;
+    for (const i of b.gate) {
+      if (snap.terrain[i] !== "gate") continue;
+      const x = i % b.w;
+      const y = Math.floor(i / b.w);
+      const hp = b.pillarHp[i] ?? 0;
+      const L = x * ts;
+      const T = y * ts;
+      if (m.gateHi?.has(i)) {
+        g.strokeStyle = P.red;
+        g.lineWidth = 2 + Math.sin(now * 5) * 0.6;
+        g.setLineDash([5, 4]);
+        g.strokeRect(L + 3, T + 3, ts - 6, ts - 6);
+        g.setLineDash([]);
+      }
+      this.upright(g, L + ts / 2, T + ts / 2, (cx, cy) => {
+        g.font = `700 ${Math.max(10, ts * 0.22)}px ${GOTHIC}`;
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillStyle = P.ink2;
+        g.fillText(String(hp), cx, cy);
+      });
+    }
   }
 
   private drawPickup(p: Pickup, now: number, hi: boolean) {

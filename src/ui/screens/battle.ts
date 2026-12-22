@@ -22,6 +22,9 @@ import {
   weapons,
   type Command,
   type Reach,
+  gateClosed,
+  gateTargets,
+  gateWeapons,
 } from "../../core/battle.ts";
 import { endBattle } from "../../core/flow.ts";
 import { onlyFootLeft, retreatOnFoot } from "../../core/ai.ts";
@@ -65,7 +68,13 @@ const CONSEQUENCE: Record<Slot, string> = {
   back: "壊せば背の力が消える",
 };
 
-type Mode = { k: "idle" } | { k: "target"; target: string; weapon: Slot; row: number } | { k: "pull" } | { k: "mend" } | { k: "dialog" };
+type Mode =
+  | { k: "idle" }
+  | { k: "target"; target: string; weapon: Slot; row: number }
+  | { k: "pull" }
+  | { k: "gate" }
+  | { k: "mend" }
+  | { k: "dialog" };
 
 type Anim = { ev: BattleEventSnap; t0: number; dur: number; prev: Snapshot; hitDone: boolean };
 
@@ -365,6 +374,18 @@ export function battleScreen(app: App): Screen {
           why: "2〜4升先に見える荷が無い",
           on: () => {
             mode = { k: "pull" };
+            refreshReach();
+            refreshUi();
+          },
+        });
+      if (gateClosed(b) && !u.foot)
+        out.push({
+          id: "breach",
+          label: "門を撃つ",
+          enabled: gateWeapons(b, u).length > 0,
+          why: u.ap < 1 ? "行動が残っていない" : "届く所に塩の門が無い",
+          on: () => {
+            mode = { k: "gate" };
             refreshReach();
             refreshUi();
           },
@@ -780,7 +801,11 @@ export function battleScreen(app: App): Screen {
               { class: "what" },
               h("b", null, `${SLOT_NAME[s]}　${d.name}`),
               h("small", null, `${p.hp}/${d.armor}${breaks ? "　この一撃で壊れる" : ""}`),
-              h("small", { class: "cons" }, CONSEQUENCE[s]),
+              h(
+                "small",
+                { class: "cons" },
+                d.tideCall ? (b.gate?.length ? "壊せば潮は招かれず、塩の門が崩れる" : "壊せば潮は招かれない") : CONSEQUENCE[s],
+              ),
               h(
                 "small",
                 { class: "why" },
@@ -864,12 +889,17 @@ export function battleScreen(app: App): Screen {
         return { id: "t-end", text: `［番を終える${app.key("endTurn")}］。1の付いた升は、この番の終わりに潮に呑まれる` };
     }
     if (onlyFootLeft(b)) return { id: "retreat", text: "動ける殻はもう無い。［退く］で徒歩の者を戻り口まで歩かせ、戦いを畳む" };
+    if (gateClosed(b) && !seen("gate"))
+      return {
+        id: "gate",
+        text: `西の口は塩の門で閉じている。［門を撃つ${app.key("breach")}］で崩すか、白蛇の背の角を折る。徒歩の者は門の隙間を抜けられる`,
+      };
     if (allies.some((u) => u.foot) && !seen("foot"))
       return { id: "foot", text: `殻を失った乗り手は歩いて逃げられる。隣の僚機で［背負う${app.key("carry")}］` };
     if (b.pickups.some((p) => p.items.some((i) => i.kind === "part")) && !seen("wreck"))
       return { id: "wreck", text: "倒した殻の残骸は、壊れていない部位を持ち帰れる。荷が重いほど歩みは落ちる" };
     if (b.units.some((u) => u.side === "enemy" && u.state === "active" && u.ai === "boss") && !seen("boss"))
-      return { id: "boss", text: "白蛇の背の角が潮を招く。背を狙って折れば、潮は招かれない" };
+      return { id: "boss", text: "白蛇の背の角が潮を招き、門を立てる。背を狙って折れば、潮も門も止まる" };
     if (b.units.some((u) => u.side === "enemy" && u.state === "active" && u.ai === "keeper") && !seen("keeper"))
       return { id: "keeper", text: "潮守は潮の中を歩いてくる。白い升の中からも来る" };
     return null;
@@ -938,6 +968,15 @@ export function battleScreen(app: App): Screen {
     else if (hoverPick) right.replaceChildren(pickupSheet(hoverPick));
     else if (mode.k === "pull")
       right.replaceChildren(h("section", { class: "sheet" }, h("p", null, "引き寄せる荷を押す。2〜4升先、見通せる荷だけ。")));
+    else if (mode.k === "gate")
+      right.replaceChildren(
+        h(
+          "section",
+          { class: "sheet" },
+          h("p", null, "崩す門の升を押す。数字は門の残り。崩れた升は殻が通れる。"),
+          h("p", null, "白蛇の角が折れるか、白蛇が倒れれば、門はすべて崩れる。崩れた門は、角が鳴ると立ち直る。"),
+        ),
+      );
     else if (mode.k === "mend") right.replaceChildren(h("section", { class: "sheet" }, h("p", null, "継ぐ僚機を押す。")));
     else if (!app.narrow || legendOpen) right.replaceChildren(legend());
     else right.replaceChildren();
@@ -986,6 +1025,7 @@ export function battleScreen(app: App): Screen {
         h("li", null, h("i", { class: "sw hatch" }), "斜線と数字　潮が来る升。1はこの番の終わり、2はその次の番の終わり"),
         h("li", null, h("i", { class: "sw exit" }), "朱の破線　ここで離脱できる"),
         h("li", null, h("i", { class: "sw reach" }), "黄　この番に歩ける升"),
+        b.gate?.length ? h("li", null, h("i", { class: "sw gate" }), "白い列　塩の門。数字は残り。崩せば殻が通れる") : null,
       ),
     );
 
@@ -1122,6 +1162,38 @@ export function battleScreen(app: App): Screen {
         if (u) fx.push({ k: "text", x: u.x, y: u.y, text: u.side === "ally" ? "離脱" : "逃走", color: P.red, t0: now, dur: 1, size: 16 });
         break;
       }
+      case "gate": {
+        dur = (ev.unit ? 0.55 : 0.9) / sp;
+        audio.play(ev.fell ? "stone" : "hit");
+        const a = ev.unit ? prev.units.find((x) => x.id === ev.unit) : undefined;
+        for (const cell of ev.cells) {
+          if (a)
+            fx.push({
+              k: "tracer",
+              x1: a.x,
+              y1: a.y,
+              x2: cell.x,
+              y2: cell.y,
+              hit: true,
+              melee: cheb(a.x, a.y, cell.x, cell.y) <= 1,
+              t0: now,
+              dur: dur * 0.5,
+            });
+          fx.push({ k: "crack", x: cell.x, y: cell.y, t0: now, dur });
+          if (a)
+            fx.push({
+              k: "text",
+              x: cell.x,
+              y: cell.y,
+              text: ev.fell ? "崩れた" : `門 −${ev.dmg}`,
+              color: P.red,
+              t0: now,
+              dur: 1.1,
+              size: 16,
+            });
+        }
+        break;
+      }
       case "pickup":
       case "pull":
       case "carry":
@@ -1254,6 +1326,18 @@ export function battleScreen(app: App): Screen {
       if (pk) {
         if (run({ t: "pull", unit: u.id, weapon: weapons(u).find((w) => w.w.pull)!.slot, pickup: pk.id })) audio.play("pickup");
       } else {
+        mode = { k: "idle" };
+        refreshReach();
+        refreshUi();
+      }
+      return;
+    }
+    if (mode.k === "gate" && u) {
+      const ws = gateWeapons(b, u)
+        .filter((w) => gateTargets(b, u, w.slot).some((g) => g.x === x && g.y === y))
+        .sort((a, z) => z.w.dmg - a.w.dmg);
+      if (ws.length) run({ t: "breakGate", unit: u.id, weapon: ws[0]!.slot, x, y });
+      else {
         mode = { k: "idle" };
         refreshReach();
         refreshUi();
@@ -1521,6 +1605,10 @@ export function battleScreen(app: App): Screen {
       const targets = u && !busy() && mode.k !== "dialog" ? new Set(attackables(u).map((x) => x.id)) : undefined;
       let path: { x: number; y: number }[] | undefined;
       if (u && reach && hover && reach.has(idx(b, hover.x, hover.y)) && !busy()) path = pathTo(b, reach, hover.x, hover.y);
+      const gateHi =
+        u && mode.k === "gate"
+          ? new Set(gateWeapons(b, u).flatMap((w) => gateTargets(b, u, w.slot).map((g) => idx(b, g.x, g.y))))
+          : undefined;
       const pickHi =
         u && mode.k === "pull"
           ? new Set(pullTargets(u).map((p) => p.id))
@@ -1549,6 +1637,7 @@ export function battleScreen(app: App): Screen {
         fx,
         shake,
         pickHi,
+        gateHi,
         hint: hint?.tile,
       };
       view.draw(vm, now);

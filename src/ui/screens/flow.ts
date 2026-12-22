@@ -434,6 +434,11 @@ function drawMissionPreview(cv: HTMLCanvasElement, missionId: string, maxW = 420
       } else if (ch === "P") {
         g.fillStyle = P.tideEdge;
         g.fillRect(X + ts * 0.25, Y + ts * 0.15, ts * 0.5, ts * 0.7);
+      } else if (ch === "G") {
+        g.fillStyle = P.tide;
+        g.fillRect(X + ts * 0.1, Y, ts * 0.8, ts);
+        g.strokeStyle = P.tideEdge;
+        g.strokeRect(X + ts * 0.1, Y, ts * 0.8, ts);
       } else if (ch === "=") {
         g.fillStyle = "rgba(92,81,68,0.3)";
         g.fillRect(X, Y, ts, ts);
@@ -580,6 +585,7 @@ export function deployScreen(app: App): Screen {
             h("span", { class: "ochre" }, "□ 荷"),
             h("span", { class: "red" }, westExit ? "左端の破線　離脱" : "朱の破線　離脱"),
             h("span", null, "右の白　潮"),
+            m.map.some((r) => r.includes("G")) ? h("span", null, "左の白い列　塩の門") : null,
           ),
           h(
             "p",

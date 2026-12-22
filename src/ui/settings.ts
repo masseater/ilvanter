@@ -14,6 +14,7 @@ export type Action =
   | "mend"
   | "drop"
   | "pull"
+  | "breach"
   | "menu"
   | "undo"
   | "fast";
@@ -32,6 +33,7 @@ export const ACTION_NAME: Record<Action, string> = {
   mend: "継ぐ",
   drop: "荷を置く",
   pull: "銛で引く",
+  breach: "門を撃つ",
   menu: "記録と設定",
   undo: "歩きを戻す",
   fast: "早送り（押している間）",
@@ -51,6 +53,7 @@ export const DEFAULT_KEYS: Record<Action, string> = {
   mend: "KeyR",
   drop: "KeyD",
   pull: "KeyH",
+  breach: "KeyB",
   menu: "KeyM",
   undo: "KeyZ",
   fast: "ShiftLeft",
