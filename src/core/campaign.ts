@@ -371,6 +371,7 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
             break;
           case "person":
             c.flags[`saved_${cg.id}`] = true;
+            if (u.pilotId) c.flags[`rescuer_${cg.id}`] = u.pilotId;
             if (cg.id !== "eda" && cg.id !== "nana") c.res.people += 1;
             brought.push(cg.name);
             break;
@@ -435,6 +436,8 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
     if (rankUp && !c.pendingRank.includes(p.id)) c.pendingRank.push(p.id);
     xp.push({ pilot: p.id, gain, rankUp });
   }
+  if (b.mission === "pass")
+    for (const u of b.units) if (u.side === "ally" && !u.foot && u.frameId && u.state !== "out") c.flags[`left_${u.frameId}`] = true;
   if (b.units.some((u) => u.ai === "boss" && u.state === "down")) c.flags.serpent_down = true;
   if (b.units.some((u) => u.ai === "boss" && u.parts.back && u.parts.back.hp <= 0)) c.flags.horn_broken = true;
   c.stats.actions += b.stats.actions;

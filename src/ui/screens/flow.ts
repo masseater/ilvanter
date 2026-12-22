@@ -44,6 +44,25 @@ function arrivalMargin(c: Campaign, to: string) {
   return { days, margin: (node(to).x - tideAfter) / tidePerDay(c) };
 }
 
+function aheadMargin(c: Campaign, to: string): number | null {
+  const n = node(to);
+  const rate = tidePerDay(c);
+  const first = travelDays(c, to);
+  const outs = n.next.filter((x) => !node(x).secret || c.cycle >= 2);
+  if (!outs.length) return null;
+  return Math.max(...outs.map((x) => (node(x).x - c.tide) / rate - first - (node(x).days ?? 1)));
+}
+
+function routeTags(c: Campaign, id: string): string {
+  const n = node(id);
+  const fight = n.kind === "battle" || ["quarry", "shrine", "oldroad"].includes(n.id);
+  const tags = [fight ? "戦いあり" : "戦いなし"];
+  if (n.sortie) tags.push("寄り道あり");
+  const ahead = aheadMargin(c, id);
+  if (ahead !== null) tags.push(ahead < 0 ? "その先で潮に追いつかれる" : `その先、潮まで最大${fmtDays(ahead)}日`);
+  return tags.join("　");
+}
+
 export function routeScreen(app: App): Screen {
   const c = app.c!;
   let sel: string | null = null;
@@ -123,6 +142,7 @@ export function routeScreen(app: App): Screen {
               },
               h("b", null, n.label),
               h("small", null, margin < 0 ? `${days}日　着く前に潮に追いつかれる` : `${days}日　着いた時、潮まであと${fmtDays(margin)}日`),
+              h("small", { class: "tags" }, routeTags(c, o)),
             );
           }),
         ),
@@ -159,6 +179,8 @@ export function routeScreen(app: App): Screen {
               h("dd", null, `${c.res.provisions} → ${Math.max(0, c.res.provisions - days * Math.ceil(c.res.people / 10))}`),
               h("dt", null, "着いた時の潮"),
               h("dd", { class: margin <= 1 ? "bad" : "" }, margin < 0 ? "追いつかれる" : `あと${fmtDays(margin)}日`),
+              h("dt", null, "その先"),
+              h("dd", null, routeTags(c, id)),
             )
           : h("p", { class: "muted" }, id === c.node ? "今いる場所" : c.visited.includes(id) ? "通ってきた場所" : "ここからは行けない"),
         m && reachable ? h("p", { class: "note" }, "戦いがある。") : null,
@@ -370,8 +392,6 @@ export function routeScreen(app: App): Screen {
       g.font = `14px ${MINCHO}`;
       g.textAlign = "left";
       if (app.narrow) {
-        g.textAlign = "center";
-        g.fillText("↓ 西　塩の森", app.w / 2, tideX(X1) + 6);
         const { top, bottom } = mapBox();
         const ms = maxScroll();
         if (ms > 0) {
@@ -776,7 +796,25 @@ export function demoEndScreen(app: App): Screen {
             h("dt", null, "母脚に残った人"),
             h("dd", null, `${c.res.people}人`),
             h("dt", null, "殻"),
-            h("dd", null, c.frames.map((f) => (operable(c, f) ? f.name : `${f.name}（動かない）`)).join("、") || "なし"),
+            h(
+              "dd",
+              null,
+              c.frames
+                .filter((f) => !c.flags[`left_${f.id}`])
+                .map((f) => (operable(c, f) ? f.name : `${f.name}（動かない）`))
+                .join("、") || "なし",
+            ),
+            c.frames.some((f) => c.flags[`left_${f.id}`]) ? h("dt", null, "峠に残した殻") : null,
+            c.frames.some((f) => c.flags[`left_${f.id}`])
+              ? h(
+                  "dd",
+                  null,
+                  c.frames
+                    .filter((f) => c.flags[`left_${f.id}`])
+                    .map((f) => f.name)
+                    .join("、"),
+                )
+              : null,
             h("dt", null, "連れてきた人"),
             h("dd", null, saved.join("、") || "なし"),
             h("dt", null, "失った乗り手"),

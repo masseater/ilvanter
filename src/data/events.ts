@@ -313,7 +313,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_whitehand",
     bg: "camp",
-    when: { all: [{ visited: "night" }, { alive: "haru" }] },
+    when: { all: [{ visited: "night" }, { alive: "haru" }, { flag: "rescuer_nana", is: "haru" }] },
     weight: 5,
     steps: [
       { s: N, t: "焚き火の向こうで、ハルが手袋を外さずに食べている。" },

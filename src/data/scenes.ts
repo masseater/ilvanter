@@ -65,8 +65,14 @@ const list: Scene[] = [
       { s: "jin", t: "胴は重い。誰が担ぐか、先に決めておけ。" },
       { battle: "quarry" },
       {
-        if: { alive: "sou" },
+        if: { all: [{ alive: "sou" }, { hasPart: "core_old" }] },
         then: [{ s: "sou", t: "胴が手に入ったなら、俺の殻が組める。……組めるよな、ジン。" }],
+        else: [
+          {
+            if: { alive: "sou" },
+            then: [{ s: "sou", t: "胴は野盗の荷車か。……俺の殻は、また先だな。" }],
+          },
+        ],
       },
       { if: { flag: "done_quarry" }, then: [{ s: "jin", t: "持ち帰ったものは甲板で見る。胴と脚が揃えば、新しい殻が立つ。" }] },
       { end: "hub" },
@@ -312,7 +318,13 @@ const list: Scene[] = [
       {
         if: { flag: "took_refugees" },
         then: [{ s: "tou", t: "村が……みんな、まだ掘ってたのに。" }],
-        else: [{ s: "haru", t: "ニレの集落、もう見えない。" }],
+        else: [
+          {
+            if: { visited: "elm" },
+            then: [{ s: "haru", t: "ニレの集落、もう見えない。" }],
+            else: [{ s: "haru", t: "東の灯、ひとつも残ってない。寄らなかった集落も、今ごろは白い。" }],
+          },
+        ],
       },
       { s: "jin", t: "潮は殻を追う。古い殻が多いほど、潮はそこへ寄る。……昔の渡りの記録にあった。迷信だと思ってた。" },
       {
@@ -859,7 +871,13 @@ const list: Scene[] = [
       {
         if: { flag: "took_refugees" },
         then: [{ s: "tou", t: "ニレのみんなを、ここまで連れてこられた。……次は、残った人たちを迎えに行けますか。" }],
-        else: [{ s: "sayo", t: "ニレの集落は、もう地図に無い。……覚えておいて。わたしたちが選んだことよ。" }],
+        else: [
+          {
+            if: { visited: "elm" },
+            then: [{ s: "sayo", t: "ニレの集落は、もう地図に無い。……覚えておいて。わたしたちが選んだことよ。" }],
+            else: [{ s: "sayo", t: "東の集落は、もう地図に無い。寄らずに過ぎたことも、選んだうちに入るのよ。" }],
+          },
+        ],
       },
       {
         if: { relic: "sleepers" },

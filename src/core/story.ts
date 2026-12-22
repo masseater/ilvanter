@@ -26,6 +26,7 @@ export type Cond =
   | { provisions: number }
   | { heavy: number }
   | { spare: true }
+  | { hasPart: string }
   | { damaged: true }
   | { all: Cond[] }
   | { any: Cond[] };
@@ -118,6 +119,7 @@ export function test(c: Campaign, cond: Cond): boolean {
   if ("provisions" in cond) return c.res.provisions >= cond.provisions;
   if ("heavy" in cond) return holdWeight(c) >= holdCapacity(c) * cond.heavy;
   if ("spare" in cond) return spareParts(c).length > 0;
+  if ("hasPart" in cond) return c.parts.some((p) => p.def === cond.hasPart);
   if ("damaged" in cond) {
     const m = mountedUids(c);
     return c.parts.some((p) => m.has(p.uid) && p.hp > 0 && p.hp < part(p.def).armor);
