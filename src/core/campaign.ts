@@ -1,0 +1,479 @@
+import { part } from "../data/parts.ts";
+import { PILOTS, START_FRAMES } from "../data/roster.ts";
+import { ROUTE, node } from "../data/route.ts";
+import { createBattle, type AllyInput } from "./battle.ts";
+import { mission } from "../data/missions.ts";
+import { seedRng, type RngState } from "./rng.ts";
+import type { Battle, Difficulty, Pilot, Slot } from "./types.ts";
+import { SLOTS } from "./types.ts";
+
+export type PartInst = { uid: string; def: string; hp: number };
+export type FrameBuild = { id: string; name: string; slots: Partial<Record<Slot, string>>; pilot: string | null };
+export type Flag = number | string | boolean;
+
+export type Stage =
+  | { t: "scene"; id: string; pc: number }
+  | { t: "hub" }
+  | { t: "route" }
+  | { t: "deploy"; mission: string; after: string | null }
+  | { t: "battle"; mission: string; after: string | null; battle: Battle }
+  | { t: "result"; report: MissionReport; after: string | null }
+  | { t: "demoEnd" }
+  | { t: "gameOver"; reason: string };
+
+export type MissionReport = {
+  mission: string;
+  result: Battle["result"];
+  brought: string[];
+  lost: string[];
+  pilotsLost: string[];
+  turns: number;
+  actions: number;
+  xp: { pilot: string; gain: number; rankUp: boolean }[];
+};
+
+export type Campaign = {
+  version: 1;
+  seed: number;
+  rng: RngState;
+  day: number;
+  node: string;
+  visited: string[];
+  tide: number;
+  res: { provisions: number; scrap: number; people: number };
+  relics: string[];
+  parts: PartInst[];
+  frames: FrameBuild[];
+  pilots: Record<string, Pilot>;
+  flags: Record<string, Flag>;
+  journal: { day: number; text: string }[];
+  stats: { battles: number; actions: number; shots: number; hits: number; turns: number; playMs: number };
+  stage: Stage;
+  uid: number;
+  difficulty: Difficulty;
+  cycle: number;
+  pendingRank: string[];
+};
+
+export const HOLD_BASE = 30;
+export const CREW_REPAIR = 3;
+
+export function newCampaign(seed: number, difficulty: Difficulty, cycle: number): Campaign {
+  const c: Campaign = {
+    version: 1,
+    seed,
+    rng: seedRng(seed),
+    day: 1,
+    node: "start",
+    visited: ["start"],
+    tide: -1.6,
+    res: { provisions: 30, scrap: 12, people: 38 },
+    relics: [],
+    parts: [],
+    frames: [],
+    pilots: { sendo: structuredClone(PILOTS.sendo!), haru: structuredClone(PILOTS.haru!), sou: structuredClone(PILOTS.sou!) },
+    flags: { cycle },
+    journal: [],
+    stats: { battles: 0, actions: 0, shots: 0, hits: 0, turns: 0, playMs: 0 },
+    stage: { t: "scene", id: cycle > 1 ? "opening2" : "opening", pc: 0 },
+    uid: 0,
+    difficulty,
+    cycle,
+    pendingRank: [],
+  };
+  const pilotsFor = ["sendo", "haru"];
+  START_FRAMES.forEach((t, i) => {
+    const slots: Partial<Record<Slot, string>> = {};
+    for (const s of SLOTS) {
+      const d = t.parts[s];
+      if (d) slots[s] = addPart(c, d).uid;
+    }
+    c.frames.push({ id: t.id, name: t.name, slots, pilot: pilotsFor[i] ?? null });
+  });
+  addPart(c, "arm_hook");
+  return c;
+}
+
+export function addPart(c: Campaign, def: string, hp?: number, uid?: string): PartInst {
+  const p: PartInst = { uid: uid ?? `u${++c.uid}`, def, hp: hp ?? part(def).armor };
+  c.parts.push(p);
+  return p;
+}
+
+export function partByUid(c: Campaign, uid: string | undefined): PartInst | undefined {
+  return uid ? c.parts.find((p) => p.uid === uid) : undefined;
+}
+
+export function mountedUids(c: Campaign): Set<string> {
+  const s = new Set<string>();
+  for (const f of c.frames) for (const u of Object.values(f.slots)) if (u) s.add(u);
+  return s;
+}
+
+export function spareParts(c: Campaign): PartInst[] {
+  const m = mountedUids(c);
+  return c.parts.filter((p) => !m.has(p.uid));
+}
+
+export function operable(c: Campaign, f: FrameBuild): boolean {
+  const core = partByUid(c, f.slots.core);
+  const legs = partByUid(c, f.slots.legs);
+  return !!core && core.hp > 0 && !!legs;
+}
+
+export function frameWeight(c: Campaign, f: FrameBuild) {
+  return SLOTS.reduce((a, s) => a + (partByUid(c, f.slots[s]) ? part(partByUid(c, f.slots[s])!.def).weight : 0), 0);
+}
+
+export function frameStats(c: Campaign, f: FrameBuild) {
+  let mp = 0;
+  let carry = 0;
+  let armor = 0;
+  const weapons: string[] = [];
+  for (const s of SLOTS) {
+    const p = partByUid(c, f.slots[s]);
+    if (!p) continue;
+    const d = part(p.def);
+    if (s === "legs") mp += p.hp > 0 ? (d.mp ?? 0) : 1;
+    else mp += p.hp > 0 ? (d.mp ?? 0) : 0;
+    carry += p.hp > 0 ? (d.carry ?? 0) : 0;
+    armor += p.hp;
+    if (d.weapon && p.hp > 0) weapons.push(d.weapon.name);
+  }
+  const pilot = f.pilot ? c.pilots[f.pilot] : undefined;
+  if (pilot?.traits.includes("swift")) mp += 1;
+  if (pilot?.traits.includes("scavenger")) carry += 2;
+  return { mp, carry, armor, weapons, weight: frameWeight(c, f) };
+}
+
+export function holdWeight(c: Campaign): number {
+  const spare = spareParts(c).reduce((a, p) => a + part(p.def).weight, 0);
+  return spare + Math.ceil(c.res.provisions / 10) + Math.ceil(c.res.scrap / 10) + (c.relics.includes("heart") ? 6 : 0);
+}
+
+export function holdCapacity(c: Campaign): number {
+  return HOLD_BASE + (c.relics.includes("heart") ? 14 : 0);
+}
+
+export function shellWeight(c: Campaign): number {
+  return spareParts(c).reduce((a, p) => a + part(p.def).weight, 0);
+}
+
+export function tidePressure(c: Campaign): number {
+  return shellWeight(c) / 60 + (c.relics.includes("heart") ? 0.35 : 0);
+}
+
+export function tidePerDay(c: Campaign): number {
+  const base = c.difficulty === "easy" ? 0.55 : c.difficulty === "hard" ? 0.8 : 0.68;
+  return base + tidePressure(c);
+}
+
+export function overloaded(c: Campaign): boolean {
+  return holdWeight(c) > holdCapacity(c);
+}
+
+export function travelDays(c: Campaign, to: string): number {
+  const n = node(to);
+  return (n.days ?? 1) + (overloaded(c) ? 1 : 0);
+}
+
+export function consumption(c: Campaign): number {
+  return Math.ceil(c.res.people / 10);
+}
+
+export function daysUntilCaught(c: Campaign): number {
+  const x = node(c.node).x;
+  return Math.max(0, Math.floor((x - c.tide) / tidePerDay(c)));
+}
+
+export function passDays(c: Campaign, days: number): string[] {
+  const notes: string[] = [];
+  for (let i = 0; i < days; i++) {
+    c.day++;
+    c.tide += tidePerDay(c);
+    const need = consumption(c);
+    if (c.res.provisions >= need) c.res.provisions -= need;
+    else {
+      c.res.provisions = 0;
+      const leave = 2;
+      c.res.people = Math.max(0, c.res.people - leave);
+      notes.push(`糧が尽きた。${leave}人が母脚を降りた。`);
+    }
+    for (const p of Object.values(c.pilots)) if (p.injury > 0) p.injury = Math.max(0, p.injury - (p.traits.includes("sturdy") ? 2 : 1));
+    const mounted = mountedUids(c);
+    for (const p of c.parts) if (mounted.has(p.uid)) p.hp = Math.min(part(p.def).armor, p.hp + CREW_REPAIR);
+  }
+  for (const n of ROUTE) {
+    if (n.x <= c.tide && !c.flags[`swallowed_${n.id}`]) {
+      c.flags[`swallowed_${n.id}`] = true;
+      if (n.settlement) notes.push(`${n.label}が潮に呑まれた。`);
+    }
+  }
+  return notes;
+}
+
+export function caught(c: Campaign): boolean {
+  return c.tide >= node(c.node).x;
+}
+
+export function canTravel(c: Campaign, to: string): boolean {
+  const here = node(c.node);
+  if (!here.next.includes(to)) return false;
+  const n = node(to);
+  if (n.secret && c.cycle < 2) return false;
+  return true;
+}
+
+export function deployable(c: Campaign): { frame: FrameBuild; pilot: Pilot }[] {
+  const out: { frame: FrameBuild; pilot: Pilot }[] = [];
+  for (const f of c.frames) {
+    if (!operable(c, f) || !f.pilot) continue;
+    const p = c.pilots[f.pilot];
+    if (!p || !p.alive || p.injury > 0) continue;
+    out.push({ frame: f, pilot: p });
+  }
+  return out;
+}
+
+export function startBattle(c: Campaign, missionId: string, chosen: string[]): Battle {
+  const m = mission(missionId);
+  const allies: AllyInput[] = [];
+  for (const fid of chosen.slice(0, m.allyStart.length)) {
+    const f = c.frames.find((x) => x.id === fid);
+    if (!f || !f.pilot) continue;
+    const parts: AllyInput["parts"] = {};
+    for (const s of SLOTS) {
+      const p = partByUid(c, f.slots[s]);
+      if (p) parts[s] = { def: p.def, hp: p.hp, uid: p.uid };
+    }
+    allies.push({ id: `a_${f.id}`, name: f.name, pilotId: f.pilot, parts, frameId: f.id });
+  }
+  const seed = (c.seed * 31 + c.stats.battles * 7919 + c.day) >>> 0;
+  c.stats.battles++;
+  const b = createBattle(m, allies, c.pilots, seed, c.difficulty);
+  if (c.flags.eda_hesitates) for (const u of b.units) if (u.ai === "boss" && u.parts.back) u.parts.back.hp = 2;
+  return b;
+}
+
+const XP_RANK = [0, 4, 9, 15];
+
+export function finishBattle(c: Campaign, b: Battle): MissionReport {
+  const brought: string[] = [];
+  const lost: string[] = [];
+  const pilotsLost: string[] = [];
+  const xp: MissionReport["xp"] = [];
+  const keep = new Set<string>();
+  for (const u of b.units) {
+    if (u.side !== "ally") continue;
+    const f = c.frames.find((x) => x.id === u.frameId);
+    if (u.foot) {
+      const p = u.pilotId ? c.pilots[u.pilotId] : undefined;
+      if (p && u.state === "out") {
+        p.injury = 1;
+        brought.push(`${p.name}（負傷）`);
+      }
+      continue;
+    }
+    if (u.state === "out") {
+      for (const s of SLOTS) {
+        const ps = u.parts[s];
+        if (ps?.uid) {
+          const inst = partByUid(c, ps.uid);
+          if (inst) {
+            inst.hp = ps.hp;
+            keep.add(ps.uid);
+          }
+        }
+      }
+      for (const cg of u.cargo) {
+        switch (cg.kind) {
+          case "part": {
+            const existing = cg.uid ? partByUid(c, cg.uid) : undefined;
+            if (existing) {
+              existing.hp = cg.hp;
+              keep.add(existing.uid);
+              if (f) for (const s of SLOTS) if (f.slots[s] === existing.uid) delete f.slots[s];
+            } else keep.add(addPart(c, cg.def, cg.hp).uid);
+            brought.push(part(cg.def).name);
+            break;
+          }
+          case "supply":
+            c.res[cg.what] += cg.amount;
+            brought.push(`${cg.what === "provisions" ? "糧" : "資材"}${cg.amount}`);
+            break;
+          case "relic":
+            if (!c.relics.includes(cg.id)) c.relics.push(cg.id);
+            c.flags[`got_${cg.id}`] = true;
+            brought.push(cg.id === "heart" ? "殻の心臓" : cg.id === "letter" ? "エダの手紙" : "遺物");
+            break;
+          case "person":
+            c.flags[`saved_${cg.id}`] = true;
+            if (cg.id !== "eda") c.res.people += 1;
+            brought.push(cg.name);
+            break;
+          case "pilot": {
+            const p = c.pilots[cg.pilotId];
+            if (p) {
+              p.injury = 1;
+              brought.push(`${p.name}（負傷）`);
+            }
+            break;
+          }
+        }
+      }
+    } else if (f) {
+      lost.push(f.name);
+    }
+  }
+  const recovered: string[] = [];
+  for (const pk of b.pickups)
+    for (const it of pk.items) {
+      if (it.kind !== "part" || !it.uid || keep.has(it.uid)) continue;
+      const slot = part(it.def).slot;
+      if (slot !== "core" && slot !== "legs") continue;
+      const inst = partByUid(c, it.uid);
+      if (!inst) continue;
+      inst.hp = it.hp;
+      keep.add(it.uid);
+      recovered.push(part(it.def).name);
+    }
+  if (recovered.length) brought.push(`回収班が${recovered.join("、")}を引き揚げた`);
+  const allyUids = new Set<string>();
+  for (const u of b.units) if (u.side === "ally") for (const s of SLOTS) if (u.parts[s]?.uid) allyUids.add(u.parts[s]!.uid!);
+  for (const uid of allyUids)
+    if (!keep.has(uid)) {
+      c.parts = c.parts.filter((p) => p.uid !== uid);
+      for (const f of c.frames) for (const s of SLOTS) if (f.slots[s] === uid) delete f.slots[s];
+    }
+  for (const [id, bp] of Object.entries(b.pilots)) {
+    const p = c.pilots[id];
+    if (!p) continue;
+    if (p.alive && !bp.alive) {
+      p.alive = false;
+      pilotsLost.push(p.name);
+      for (const f of c.frames) if (f.pilot === id) f.pilot = null;
+    }
+  }
+  for (const u of b.units) {
+    if (u.side !== "ally" || !u.pilotId || u.foot) continue;
+    const p = c.pilots[u.pilotId];
+    if (!p || !p.alive) continue;
+    const gain = 2 + u.kills + (u.state === "out" ? 1 : 0);
+    const before = p.rank;
+    p.xp += gain;
+    while (p.rank < XP_RANK.length - 1 && p.xp >= XP_RANK[p.rank]!) p.rank++;
+    const rankUp = p.rank > before;
+    if (rankUp && !c.pendingRank.includes(p.id)) c.pendingRank.push(p.id);
+    xp.push({ pilot: p.id, gain, rankUp });
+  }
+  if (b.units.some((u) => u.ai === "boss" && u.state === "down")) c.flags.serpent_down = true;
+  if (b.units.some((u) => u.ai === "boss" && u.parts.back && u.parts.back.hp <= 0)) c.flags.horn_broken = true;
+  c.stats.actions += b.stats.actions;
+  c.stats.shots += b.stats.shots;
+  c.stats.hits += b.stats.hits;
+  c.stats.turns += b.turn;
+  const report: MissionReport = {
+    mission: b.mission,
+    result: b.result,
+    brought,
+    lost,
+    pilotsLost,
+    turns: b.turn,
+    actions: b.stats.actions,
+    xp,
+  };
+  c.flags[`done_${b.mission}`] = true;
+  c.journal.push({
+    day: c.day,
+    text: `${mission(b.mission).name}：${brought.length ? brought.join("、") + "を持ち帰った" : "何も持ち帰れなかった"}${lost.length ? `。${lost.join("、")}を失った` : ""}。`,
+  });
+  return report;
+}
+
+export function repairCost(c: Campaign, uid: string): number {
+  const p = partByUid(c, uid);
+  if (!p) return 0;
+  const miss = part(p.def).armor - p.hp;
+  return Math.ceil(miss / 2);
+}
+
+export function repair(c: Campaign, uid: string): boolean {
+  const p = partByUid(c, uid);
+  if (!p) return false;
+  const cost = repairCost(c, uid);
+  if (cost <= 0 || c.res.scrap < cost) return false;
+  c.res.scrap -= cost;
+  p.hp = part(p.def).armor;
+  return true;
+}
+
+export function mount(c: Campaign, frameId: string, slot: Slot, uid: string | null): string | null {
+  const f = c.frames.find((x) => x.id === frameId);
+  if (!f) return "機体が無い";
+  if (uid) {
+    const p = partByUid(c, uid);
+    if (!p) return "部品が無い";
+    const d = part(p.def);
+    const ok = d.slot === slot || ((slot === "armL" || slot === "armR") && (d.slot === "armL" || d.slot === "armR"));
+    if (!ok) return "その場所には付かない";
+    for (const g of c.frames) for (const s of SLOTS) if (g.slots[s] === uid) delete g.slots[s];
+    f.slots[slot] = uid;
+  } else delete f.slots[slot];
+  return null;
+}
+
+export const FRAME_NAMES = ["クグイ", "ヒバリ", "シギ", "ツバメ", "カケス"];
+
+export function buildFrame(c: Campaign): FrameBuild | null {
+  const spare = spareParts(c);
+  const core = spare.find((p) => part(p.def).slot === "core");
+  const legs = spare.find((p) => part(p.def).slot === "legs");
+  if (!core || !legs) return null;
+  const name = FRAME_NAMES.find((n) => !c.frames.some((f) => f.name === n)) ?? `殻${c.frames.length + 1}`;
+  const f: FrameBuild = { id: `f${++c.uid}`, name, slots: { core: core.uid, legs: legs.uid }, pilot: null };
+  c.frames.push(f);
+  return f;
+}
+
+export function jettison(c: Campaign, what: { uid?: string; provisions?: number; scrap?: number; relic?: string }) {
+  if (what.uid) {
+    c.parts = c.parts.filter((p) => p.uid !== what.uid);
+    for (const f of c.frames) for (const s of SLOTS) if (f.slots[s] === what.uid) delete f.slots[s];
+  }
+  if (what.provisions) c.res.provisions = Math.max(0, c.res.provisions - what.provisions);
+  if (what.scrap) c.res.scrap = Math.max(0, c.res.scrap - what.scrap);
+  if (what.relic) {
+    c.relics = c.relics.filter((r) => r !== what.relic);
+    c.flags[`dropped_${what.relic}`] = true;
+  }
+}
+
+export function scrapValue(c: Campaign, uid: string): number {
+  const p = partByUid(c, uid);
+  if (!p) return 0;
+  const d = part(p.def);
+  return Math.max(1, Math.round((d.value * (1 + p.hp / d.armor)) / 2));
+}
+
+export function dismantle(c: Campaign, uid: string): number {
+  if (mountedUids(c).has(uid)) return 0;
+  const v = scrapValue(c, uid);
+  if (!v) return 0;
+  c.parts = c.parts.filter((p) => p.uid !== uid);
+  c.res.scrap += v;
+  return v;
+}
+
+export const FORGE_COST = 10;
+
+export function forgeCore(c: Campaign): PartInst | null {
+  if (c.res.scrap < FORGE_COST) return null;
+  c.res.scrap -= FORGE_COST;
+  return addPart(c, "core_old");
+}
+
+export function assignPilot(c: Campaign, frameId: string, pilotId: string | null) {
+  for (const f of c.frames) if (pilotId && f.pilot === pilotId) f.pilot = null;
+  const f = c.frames.find((x) => x.id === frameId);
+  if (f) f.pilot = pilotId;
+}

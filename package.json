@@ -1,0 +1,22 @@
+{
+  "name": "ilvanter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "check": "vp check",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@fontsource/biz-udpgothic": "5.3.1",
+    "@fontsource/zen-old-mincho": "5.3.2"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2",
+    "vite-plus": "1.11.1"
+  },
+  "packageManager": "pnpm@12.30.1"
+}

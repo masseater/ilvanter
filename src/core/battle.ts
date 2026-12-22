@@ -1,0 +1,887 @@
+import { ENEMIES, part } from "../data/parts.ts";
+import { BLOCKS, COST, COVER, DIRS4, IMPASSABLE, cheb, idx, inside, isStone, lineOfSight, terrainAt } from "./grid.ts";
+import { next, roll, seedRng } from "./rng.ts";
+import type {
+  Battle,
+  BattleEvent,
+  Cargo,
+  Difficulty,
+  MissionDef,
+  PartState,
+  Pickup,
+  Pilot,
+  Slot,
+  Terrain,
+  Unit,
+  WeaponDef,
+} from "./types.ts";
+import { AIM_PENALTY, SLOTS, SLOT_NAME } from "./types.ts";
+
+const TERRAIN_CHAR: Record<string, Terrain> = {
+  ".": "plain",
+  ",": "scrub",
+  ":": "rubble",
+  "#": "rock",
+  P: "pillar",
+  "~": "water",
+  "=": "deck",
+  w: "deep",
+};
+
+export type Command =
+  | { t: "move"; unit: string; x: number; y: number }
+  | { t: "attack"; unit: string; weapon: Slot; target: string; slot: Slot }
+  | { t: "pull"; unit: string; weapon: Slot; pickup: string }
+  | { t: "pickup"; unit: string; pickup: string; take: number[] }
+  | { t: "drop"; unit: string; index: number }
+  | { t: "extract"; unit: string }
+  | { t: "overwatch"; unit: string }
+  | { t: "mend"; unit: string; target: string; slot: Slot }
+  | { t: "carry"; unit: string; target: string }
+  | { t: "endTurn" };
+
+export function cargoWeight(c: Cargo): number {
+  switch (c.kind) {
+    case "part":
+      return part(c.def).weight;
+    case "supply":
+      return Math.ceil(c.amount / 3);
+    case "relic":
+      return c.id === "heart" ? 6 : 1;
+    case "person":
+    case "pilot":
+      return 2;
+  }
+}
+
+export function cargoLabel(c: Cargo, pilots?: Record<string, Pilot>): string {
+  switch (c.kind) {
+    case "part":
+      return part(c.def).name;
+    case "supply":
+      return `${c.what === "provisions" ? "糧" : "資材"}×${c.amount}`;
+    case "relic":
+      return c.id === "heart" ? "殻の心臓" : c.id === "letter" ? "エダの手紙" : "遺物";
+    case "person":
+      return c.name;
+    case "pilot":
+      return pilots?.[c.pilotId]?.name ?? "乗り手";
+  }
+}
+
+export const intact = (u: Unit, s: Slot) => {
+  const p = u.parts[s];
+  return p !== undefined && p.hp > 0;
+};
+
+export function load(u: Unit): number {
+  return u.cargo.reduce((a, c) => a + cargoWeight(c), 0);
+}
+
+export function capacity(b: Battle, u: Unit): number {
+  if (u.foot) return 0;
+  let c = 0;
+  for (const s of SLOTS) {
+    const p = u.parts[s];
+    if (p && p.hp > 0) c += part(p.def).carry ?? 0;
+  }
+  const pilot = u.pilotId ? b.pilots[u.pilotId] : undefined;
+  if (pilot?.traits.includes("scavenger")) c += 2;
+  return c;
+}
+
+export function moveRange(b: Battle, u: Unit): number {
+  if (u.foot) return 2;
+  const legs = u.parts.legs;
+  if (!legs || legs.hp <= 0) return 1;
+  let mp = part(legs.def).mp ?? 3;
+  const back = u.parts.back;
+  if (back && back.hp > 0) mp += part(back.def).mp ?? 0;
+  const pilot = u.pilotId ? b.pilots[u.pilotId] : undefined;
+  if (pilot?.traits.includes("swift")) mp += 1;
+  if (load(u) * 2 > capacity(b, u)) mp -= 1;
+  return Math.max(1, mp);
+}
+
+export function weapons(u: Unit): { slot: Slot; w: WeaponDef }[] {
+  const out: { slot: Slot; w: WeaponDef }[] = [];
+  for (const s of ["armR", "armL"] as Slot[]) {
+    const p = u.parts[s];
+    if (p && p.hp > 0) {
+      const w = part(p.def).weapon;
+      if (w) out.push({ slot: s, w });
+    }
+  }
+  return out;
+}
+
+const walksInTide = (u: Unit) => u.ai === "keeper" || u.ai === "boss";
+
+export function unitAt(b: Battle, x: number, y: number): Unit | undefined {
+  return b.units.find((u) => u.state === "active" && u.x === x && u.y === y);
+}
+
+export function heightAt(b: Battle, x: number, y: number) {
+  return b.height[idx(b, x, y)]!;
+}
+
+export type Reach = Map<number, { cost: number; prev: number }>;
+
+export function reachable(b: Battle, u: Unit, mp = moveRange(b, u)): Reach {
+  const start = idx(b, u.x, u.y);
+  const best: Reach = new Map([[start, { cost: 0, prev: -1 }]]);
+  const open = [start];
+  while (open.length) {
+    open.sort((a, c) => best.get(a)!.cost - best.get(c)!.cost);
+    const cur = open.shift()!;
+    const cx = cur % b.w;
+    const cy = Math.floor(cur / b.w);
+    const cc = best.get(cur)!.cost;
+    for (const [dx, dy] of DIRS4) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (!inside(b, nx, ny)) continue;
+      const t = terrainAt(b, nx, ny);
+      if (IMPASSABLE[t]) continue;
+      if (!walksInTide(u) && isStone(b, nx, ny)) continue;
+      const dh = heightAt(b, nx, ny) - heightAt(b, cx, cy);
+      if (Math.abs(dh) > 1) continue;
+      const other = unitAt(b, nx, ny);
+      if (other && other.side !== u.side) continue;
+      const nc = cc + COST[t] + (dh > 0 ? 1 : 0);
+      if (nc > mp) continue;
+      const ni = idx(b, nx, ny);
+      const prev = best.get(ni);
+      if (!prev || prev.cost > nc) {
+        best.set(ni, { cost: nc, prev: cur });
+        open.push(ni);
+      }
+    }
+  }
+  for (const k of [...best.keys()]) {
+    const x = k % b.w;
+    const y = Math.floor(k / b.w);
+    const o = unitAt(b, x, y);
+    if (o && o !== u) best.delete(k);
+  }
+  return best;
+}
+
+export function pathTo(b: Battle, reach: Reach, x: number, y: number): { x: number; y: number }[] {
+  const path: { x: number; y: number }[] = [];
+  let k = idx(b, x, y);
+  while (k >= 0 && reach.has(k)) {
+    path.unshift({ x: k % b.w, y: Math.floor(k / b.w) });
+    k = reach.get(k)!.prev;
+  }
+  return path;
+}
+
+export type HitInfo = { chance: number; parts: { label: string; value: number }[]; inRange: boolean; los: boolean };
+
+export function coverOf(b: Battle, ax: number, ay: number, tx: number, ty: number): number {
+  const dx = Math.sign(ax - tx);
+  const dy = Math.sign(ay - ty);
+  let c = 0;
+  const cand: [number, number][] = [];
+  if (dx !== 0) cand.push([tx + dx, ty]);
+  if (dy !== 0) cand.push([tx, ty + dy]);
+  for (const [x, y] of cand) if (inside(b, x, y)) c = Math.max(c, COVER[terrainAt(b, x, y)]);
+  return c;
+}
+
+export function hitInfo(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot): HitInfo {
+  const ap = a.parts[weaponSlot];
+  const w = ap ? part(ap.def).weapon : undefined;
+  if (!w) return { chance: 0, parts: [], inRange: false, los: false };
+  const d = cheb(a.x, a.y, t.x, t.y);
+  const inRange = d >= w.min && d <= w.max;
+  const los = w.melee ? d <= w.max : lineOfSight(b, a.x, a.y, t.x, t.y);
+  const parts: { label: string; value: number }[] = [{ label: w.name, value: w.acc }];
+  const pilot = a.pilotId ? b.pilots[a.pilotId] : undefined;
+  if (pilot && pilot.aim) parts.push({ label: "照準", value: pilot.aim });
+  if (
+    a.side === "ally" &&
+    b.units.some(
+      (o) =>
+        o !== a &&
+        o.side === "ally" &&
+        o.state === "active" &&
+        o.pilotId &&
+        b.pilots[o.pilotId]?.traits.includes("lead") &&
+        cheb(o.x, o.y, a.x, a.y) <= 2,
+    )
+  )
+    parts.push({ label: "導き", value: 5 });
+  if (a.side === "enemy") {
+    const aim = ENEMIES[a.frameId ?? ""]?.aim ?? 0;
+    if (aim) parts.push({ label: "練度", value: aim });
+    const bonus = enemyAimBonus(b);
+    if (bonus) parts.push({ label: "難度", value: bonus });
+  }
+  if (d > w.falloffFrom && w.falloff) parts.push({ label: "距離", value: -w.falloff * (d - w.falloffFrom) });
+  if (!w.melee) {
+    let cover = coverOf(b, a.x, a.y, t.x, t.y);
+    const ha = heightAt(b, a.x, a.y);
+    const ht = heightAt(b, t.x, t.y);
+    if (ha > ht) {
+      cover = Math.max(0, cover - 1);
+      parts.push({ label: "高所", value: 10 });
+    }
+    if (cover === 2) parts.push({ label: "全遮蔽", value: -40 });
+    if (cover === 1) parts.push({ label: "半遮蔽", value: -20 });
+    if (terrainAt(b, t.x, t.y) === "scrub") parts.push({ label: "茂み", value: -10 });
+  }
+  let pen = AIM_PENALTY[slot];
+  if (pen && pilot?.traits.includes("marksman")) pen = Math.floor(pen / 2);
+  if (pen) parts.push({ label: `${SLOT_NAME[slot]}を狙う`, value: -pen });
+  if (t.ai === "beast" && slot !== "core") parts.push({ label: "獣", value: 0 });
+  const raw = parts.reduce((s, p) => s + p.value, 0);
+  return { chance: Math.max(5, Math.min(95, raw)), parts, inRange, los };
+}
+
+export function canAttack(b: Battle, a: Unit, weaponSlot: Slot, t: Unit): boolean {
+  if (a.ap < 1 || t.state !== "active" || t.side === a.side || !t.parts.core) return false;
+  const p = a.parts[weaponSlot];
+  if (!p || p.hp <= 0) return false;
+  const w = part(p.def).weapon;
+  if (!w) return false;
+  if (w.heavy && a.moved) return false;
+  const h = hitInfo(b, a, weaponSlot, t, "core");
+  return h.inRange && h.los;
+}
+
+export function targetableSlots(t: Unit): Slot[] {
+  return SLOTS.filter((s) => intact(t, s));
+}
+
+function log(b: Battle, text: string, tone?: "hit" | "miss" | "warn" | "info" | "stone") {
+  b.log.push({ turn: b.turn, text, tone });
+  if (b.log.length > 200) b.log.splice(0, b.log.length - 200);
+}
+
+export function snapshot(b: Battle) {
+  return structuredClone({ units: b.units, pickups: b.pickups, front: b.tide.front, terrain: b.terrain });
+}
+
+export function emit(b: Battle, e: BattleEvent) {
+  if (!recordEvents) return;
+  b.events.push({ ...e, snap: snapshot(b) });
+}
+
+let recordEvents = true;
+export function setRecordEvents(on: boolean) {
+  recordEvents = on;
+}
+
+function salvageOf(u: Unit): Cargo[] {
+  const out: Cargo[] = [];
+  for (const s of SLOTS) {
+    const p = u.parts[s];
+    if (!p) continue;
+    const d = part(p.def);
+    if (!d.salvageable) continue;
+    if (p.hp <= 0 && s !== "core") continue;
+    out.push({ kind: "part", def: p.def, hp: p.hp, uid: p.uid });
+  }
+  return out;
+}
+
+function addPickup(b: Battle, x: number, y: number, label: string, items: Cargo[]) {
+  if (!items.length) return;
+  b.seq++;
+  b.pickups.push({ id: `p${b.seq}`, x, y, label, items });
+}
+
+function downUnit(b: Battle, u: Unit) {
+  u.state = "down";
+  u.overwatch = false;
+  const wreck = salvageOf(u);
+  if (u.side === "enemy") {
+    const def = ENEMIES[u.frameId ?? ""];
+    addPickup(b, u.x, u.y, `${u.name}の残骸`, [...wreck, ...(def?.drops ?? [])]);
+    if (u.ai === "boss") addPickup(b, u.x, u.y, "脱出したエダ", [{ kind: "person", id: "eda", name: "エダ" }]);
+  } else {
+    addPickup(b, u.x, u.y, `${u.name}の残骸`, wreck);
+    if (u.pilotId) spawnFoot(b, u.pilotId, u.x, u.y);
+  }
+  for (const c of u.cargo) {
+    if (c.kind === "pilot") {
+      const spot = freeNear(b, u.x, u.y);
+      if (spot) spawnFoot(b, c.pilotId, spot.x, spot.y);
+    } else addPickup(b, u.x, u.y, "落ちた荷", [c]);
+  }
+  u.cargo = [];
+  log(b, `${u.name}が倒れた。`, "warn");
+}
+
+export function freeNear(b: Battle, x: number, y: number): { x: number; y: number } | null {
+  const cand = [
+    { x, y },
+    ...DIRS4.map(([dx, dy]) => ({ x: x + dx, y: y + dy })),
+    { x: x + 1, y: y + 1 },
+    { x: x - 1, y: y - 1 },
+    { x: x + 1, y: y - 1 },
+    { x: x - 1, y: y + 1 },
+  ];
+  for (const c of cand)
+    if (inside(b, c.x, c.y) && !IMPASSABLE[terrainAt(b, c.x, c.y)] && !unitAt(b, c.x, c.y) && !isStone(b, c.x, c.y)) return c;
+  return null;
+}
+
+function spawnFoot(b: Battle, pilotId: string, x: number, y: number) {
+  const name = b.pilots[pilotId]?.name ?? "乗り手";
+  const existing = b.units.find((u) => u.foot && u.pilotId === pilotId);
+  if (existing) {
+    existing.state = "active";
+    existing.x = x;
+    existing.y = y;
+    existing.ap = 0;
+    return existing;
+  }
+  const u: Unit = {
+    id: `foot_${pilotId}`,
+    name,
+    side: "ally",
+    x,
+    y,
+    parts: {},
+    pilotId,
+    ap: 0,
+    moved: false,
+    overwatch: false,
+    cargo: [],
+    state: "active",
+    facing: Math.PI,
+    kills: 0,
+    foot: true,
+  };
+  b.units.push(u);
+  emit(b, { t: "eject", unit: u.id });
+  log(b, `${name}が殻から脱出した。徒歩で西へ。`, "warn");
+  return u;
+}
+
+function damage(b: Battle, t: Unit, slot: Slot, dmg: number): { destroyed: Slot[]; downed: boolean; redirected?: Slot } {
+  const destroyed: Slot[] = [];
+  let target: Slot = slot;
+  let redirected: Slot | undefined;
+  if (slot === "core") {
+    const sh = t.parts.armL;
+    if (sh && sh.hp > 0 && part(sh.def).shield && next(b.rng) < 0.5) {
+      target = "armL";
+      redirected = "armL";
+    }
+  }
+  const p = t.parts[target];
+  if (!p) return { destroyed, downed: false };
+  const before = p.hp;
+  p.hp = Math.max(0, p.hp - dmg);
+  let overflow = 0;
+  if (before > 0 && p.hp === 0) {
+    destroyed.push(target);
+    overflow = Math.floor((dmg - before) / 2);
+  }
+  if (target !== "core" && overflow > 0) {
+    const core = t.parts.core!;
+    core.hp = Math.max(0, core.hp - overflow);
+    if (core.hp === 0) destroyed.push("core");
+  }
+  const downed = (t.parts.core?.hp ?? 0) <= 0;
+  if (downed) downUnit(b, t);
+  return { destroyed, downed, redirected };
+}
+
+export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, reaction = false) {
+  const p = a.parts[weaponSlot]!;
+  const w = part(p.def).weapon!;
+  const info = hitInfo(b, a, weaponSlot, t, slot);
+  const chance = reaction ? Math.max(5, info.chance - 10) : info.chance;
+  const hit = roll(b.rng, chance);
+  b.stats.shots += a.side === "ally" ? 1 : 0;
+  a.facing = Math.atan2(t.y - a.y, t.x - a.x);
+  if (!hit) {
+    emit(b, {
+      t: "shot",
+      unit: a.id,
+      target: t.id,
+      slot,
+      hit: false,
+      dmg: 0,
+      weapon: w.name,
+      destroyed: [],
+      downed: false,
+      melee: !!w.melee,
+    });
+    log(b, `${a.name}の${w.name}は外れた（${chance}%）。`, "miss");
+    return;
+  }
+  b.stats.hits += a.side === "ally" ? 1 : 0;
+  const r = damage(b, t, slot, w.dmg);
+  if (r.downed) a.kills++;
+  emit(b, {
+    t: "shot",
+    unit: a.id,
+    target: t.id,
+    slot,
+    hit: true,
+    dmg: w.dmg,
+    redirected: r.redirected,
+    weapon: w.name,
+    destroyed: r.destroyed,
+    downed: r.downed,
+    melee: !!w.melee,
+  });
+  const where = r.redirected ? `${SLOT_NAME[slot]}を狙ったが盾が受けた` : `${SLOT_NAME[slot]}に${w.dmg}`;
+  log(
+    b,
+    `${a.name}の${w.name}が${t.name}の${where}。${r.destroyed.length ? r.destroyed.map((s) => SLOT_NAME[s]).join("と") + "が壊れた。" : ""}`,
+    "hit",
+  );
+}
+
+function triggerOverwatch(b: Battle, mover: Unit) {
+  for (const w of b.units) {
+    if (w.state !== "active" || !w.overwatch || w.side === mover.side) continue;
+    for (const { slot, w: wd } of weapons(w)) {
+      if (wd.heavy || wd.pull) continue;
+      const h = hitInfo(b, w, slot, mover, "core");
+      if (h.inRange && h.los) {
+        w.overwatch = false;
+        emit(b, { t: "overwatch", unit: w.id });
+        fire(b, w, slot, mover, "core", true);
+        return mover.state !== "active";
+      }
+    }
+  }
+  return false;
+}
+
+export function adjacentOrSame(ax: number, ay: number, bx: number, by: number) {
+  return Math.abs(ax - bx) + Math.abs(ay - by) <= 1;
+}
+
+export function pickupsNear(b: Battle, u: Unit): Pickup[] {
+  return b.pickups.filter((p) => adjacentOrSame(u.x, u.y, p.x, p.y));
+}
+
+export function onExtract(b: Battle, u: Unit) {
+  return b.extract[idx(b, u.x, u.y)] === true;
+}
+
+export function apply(b: Battle, c: Command): string | null {
+  if (b.phase === "ended") return "終わっている";
+  if (c.t === "endTurn") {
+    endAllyPhase(b);
+    return null;
+  }
+  const u = b.units.find((x) => x.id === c.unit);
+  if (!u || u.state !== "active") return "動けない";
+  if (b.phase === "ally" && u.side !== "ally") return "相手の番ではない";
+  b.stats.actions += u.side === "ally" ? 1 : 0;
+  switch (c.t) {
+    case "move": {
+      if (u.ap < 1) return "行動が残っていない";
+      const reach = reachable(b, u);
+      const k = idx(b, c.x, c.y);
+      if (!reach.has(k) || (c.x === u.x && c.y === u.y)) return "そこへは行けない";
+      const path = pathTo(b, reach, c.x, c.y);
+      u.ap -= 1;
+      u.moved = true;
+      u.overwatch = false;
+      const walked: { x: number; y: number }[] = [{ x: u.x, y: u.y }];
+      for (const step of path.slice(1)) {
+        u.facing = Math.atan2(step.y - u.y, step.x - u.x);
+        u.x = step.x;
+        u.y = step.y;
+        walked.push(step);
+        if (triggerOverwatch(b, u)) break;
+      }
+      emit(b, { t: "move", unit: u.id, path: walked });
+      return null;
+    }
+    case "attack": {
+      const t = b.units.find((x) => x.id === c.target);
+      if (!t || !canAttack(b, u, c.weapon, t)) return "撃てない";
+      if (!intact(t, c.slot)) return "その部位はもう無い";
+      fire(b, u, c.weapon, t, c.slot);
+      u.ap = 0;
+      return null;
+    }
+    case "pull": {
+      const p = u.parts[c.weapon];
+      const w = p && p.hp > 0 ? part(p.def).weapon : undefined;
+      const pk = b.pickups.find((x) => x.id === c.pickup);
+      if (!w?.pull || !pk || u.ap < 1) return "引けない";
+      const d = cheb(u.x, u.y, pk.x, pk.y);
+      if (d > w.max || d < 2 || !lineOfSight(b, u.x, u.y, pk.x, pk.y)) return "届かない";
+      const dx = Math.sign(pk.x - u.x);
+      const dy = Math.sign(pk.y - u.y);
+      const nx = u.x + (Math.abs(pk.x - u.x) >= Math.abs(pk.y - u.y) ? dx : 0);
+      const ny = u.y + (Math.abs(pk.x - u.x) >= Math.abs(pk.y - u.y) ? 0 : dy);
+      if (!inside(b, nx, ny) || IMPASSABLE[terrainAt(b, nx, ny)]) return "引く先が無い";
+      pk.x = nx;
+      pk.y = ny;
+      u.ap = 0;
+      emit(b, { t: "pull", unit: u.id, pickup: pk.id });
+      log(b, `${u.name}が銛で${pk.label}を引き寄せた。`, "info");
+      return null;
+    }
+    case "pickup": {
+      if (u.ap < 1) return "行動が残っていない";
+      const pk = b.pickups.find((x) => x.id === c.pickup);
+      if (!pk || !adjacentOrSame(u.x, u.y, pk.x, pk.y)) return "届かない";
+      const take = [...new Set(c.take)].filter((i) => i >= 0 && i < pk.items.length).sort((a, z) => z - a);
+      if (!take.length) return "何も選んでいない";
+      const add = take.reduce((s, i) => s + cargoWeight(pk.items[i]!), 0);
+      if (load(u) + add > capacity(b, u)) return "積みきれない";
+      for (const i of take) u.cargo.push(pk.items.splice(i, 1)[0]!);
+      if (!pk.items.length) b.pickups = b.pickups.filter((x) => x !== pk);
+      u.ap -= 1;
+      emit(b, { t: "pickup", unit: u.id, pickup: pk.id });
+      log(b, `${u.name}が${pk.label}から${take.length}つ積んだ。`, "info");
+      return null;
+    }
+    case "drop": {
+      const it = u.cargo[c.index];
+      if (!it) return "無い";
+      if (it.kind === "pilot") {
+        const spot = freeNear(b, u.x, u.y);
+        if (!spot || (spot.x === u.x && spot.y === u.y)) return "降ろす場所が無い";
+        u.cargo.splice(c.index, 1);
+        spawnFoot(b, it.pilotId, spot.x, spot.y);
+        return null;
+      }
+      u.cargo.splice(c.index, 1);
+      addPickup(b, u.x, u.y, "置いた荷", [it]);
+      emit(b, { t: "drop", unit: u.id, pickup: `p${b.seq}` });
+      log(b, `${u.name}が${cargoLabel(it, b.pilots)}を置いた。`, "info");
+      return null;
+    }
+    case "extract": {
+      if (u.ap < 1 || !onExtract(b, u)) return "ここからは出られない";
+      u.state = "out";
+      u.ap = 0;
+      emit(b, { t: "extract", unit: u.id });
+      log(b, `${u.name}が離脱した。`, "info");
+      checkEnd(b);
+      return null;
+    }
+    case "overwatch": {
+      if (u.ap < 1 || !weapons(u).some((w) => !w.w.heavy && !w.w.pull)) return "構えられない";
+      u.overwatch = true;
+      u.ap = 0;
+      emit(b, { t: "overwatch", unit: u.id });
+      return null;
+    }
+    case "carry": {
+      const t = b.units.find((x) => x.id === c.target);
+      if (!t || !t.foot || t.state !== "active" || t.side !== u.side || u.ap < 1 || u.foot) return "背負えない";
+      if (Math.abs(t.x - u.x) + Math.abs(t.y - u.y) > 1) return "届かない";
+      if (load(u) + 2 > capacity(b, u)) return "積みきれない";
+      t.state = "carried";
+      u.cargo.push({ kind: "pilot", pilotId: t.pilotId! });
+      u.ap -= 1;
+      emit(b, { t: "carry", unit: u.id, target: t.id });
+      log(b, `${u.name}が${t.name}を背負った。`, "info");
+      return null;
+    }
+    case "mend": {
+      const pilot = u.pilotId ? b.pilots[u.pilotId] : undefined;
+      const t = b.units.find((x) => x.id === c.target);
+      if (!pilot?.traits.includes("mender") || !t || u.ap < 1 || t.side !== u.side || cheb(u.x, u.y, t.x, t.y) > 1) return "継げない";
+      const p = t.parts[c.slot];
+      if (!p || p.hp <= 0) return "壊れた部位は継げない";
+      const max = part(p.def).armor;
+      const amount = Math.min(3, max - p.hp);
+      if (amount <= 0) return "傷んでいない";
+      p.hp += amount;
+      u.ap -= 1;
+      emit(b, { t: "mend", unit: u.id, target: t.id, slot: c.slot, amount });
+      return null;
+    }
+  }
+}
+
+function frontFrom(t: Battle["tide"], prev: number[], acc: number, extra: number[]) {
+  return prev.map((f, y) => Math.min(f, t.start - Math.floor(acc + t.jitter[y % t.jitter.length]!) - extra[y]!));
+}
+
+export function tideForecast(b: Battle, turns: number): number[] {
+  const t = b.tide;
+  let acc = t.acc;
+  let front = t.front;
+  const extra = [...t.extra];
+  for (let i = 0; i < turns; i++) {
+    if (b.turn + i >= t.delay) acc += t.rate;
+    if (i === 0 && t.pending) for (const r of t.pending.rows) extra[r] = extra[r]! + t.pending.amount;
+    front = frontFrom(t, front, acc, extra);
+  }
+  return front;
+}
+
+function advanceTide(b: Battle) {
+  const t = b.tide;
+  const before = [...t.front];
+  if (b.turn >= t.delay) t.acc += t.rate;
+  if (t.pending) {
+    for (const r of t.pending.rows) t.extra[r] = t.extra[r]! + t.pending.amount;
+    t.pending = null;
+  }
+  t.front = frontFrom(t, t.front, t.acc, t.extra);
+  emit(b, { t: "tide", before, after: [...t.front] });
+  for (const u of b.units) {
+    if (u.state !== "active" || walksInTide(u)) continue;
+    if (isStone(b, u.x, u.y)) {
+      u.state = "stone";
+      emit(b, { t: "stone", unit: u.id });
+      log(b, `${u.name}が潮に呑まれ、石になった。`, "stone");
+      if (u.side === "ally" && u.pilotId) {
+        const p = b.pilots[u.pilotId];
+        if (p) p.alive = false;
+      }
+    }
+  }
+  const lost = b.pickups.filter((p) => isStone(b, p.x, p.y));
+  for (const p of lost) {
+    for (const it of p.items)
+      if (it.kind === "pilot") {
+        const pl = b.pilots[it.pilotId];
+        if (pl) {
+          pl.alive = false;
+          log(b, `${pl.name}が潮に呑まれた。`, "stone");
+        }
+      }
+    if (p.items.some((i) => i.kind === "person")) log(b, `${p.label}が潮に呑まれた。`, "stone");
+  }
+  b.pickups = b.pickups.filter((p) => !isStone(b, p.x, p.y));
+  for (let i = 0; i < b.terrain.length; i++) {
+    const x = i % b.w;
+    const y = Math.floor(i / b.w);
+    if (isStone(b, x, y)) b.extract[i] = false;
+  }
+}
+
+export function checkEnd(b: Battle) {
+  const allies = b.units.filter((u) => u.side === "ally");
+  const leader = allies.find((u) => u.pilotId && b.pilots[u.pilotId]?.avatar);
+  const leaderPilot = Object.values(b.pilots).find((p) => p.avatar);
+  if (leaderPilot && !leaderPilot.alive) {
+    b.result = "leaderLost";
+    b.phase = "ended";
+    emit(b, { t: "phase", phase: "ended" });
+    return;
+  }
+  void leader;
+  if (allies.some((u) => u.state === "active")) return;
+  for (const p of b.pickups)
+    for (const it of p.items)
+      if (it.kind === "pilot") {
+        const pl = b.pilots[it.pilotId];
+        if (pl && pl.alive) {
+          pl.alive = false;
+          log(b, `${pl.name}は戦場に残された。`, "stone");
+        }
+      }
+  b.result = leaderPilot && !leaderPilot.alive ? "leaderLost" : allies.some((u) => u.state === "out") ? "escaped" : "wiped";
+  b.phase = "ended";
+  emit(b, { t: "phase", phase: "ended" });
+}
+
+export type EnemyPlanner = (b: Battle, u: Unit) => void;
+let enemyPlanner: EnemyPlanner = () => {};
+export function setEnemyPlanner(p: EnemyPlanner) {
+  enemyPlanner = p;
+}
+
+export function endAllyPhase(b: Battle) {
+  if (b.phase !== "ally") return;
+  b.phase = "enemy";
+  emit(b, { t: "phase", phase: "enemy" });
+  for (const u of b.units)
+    if (u.side === "enemy" && u.state === "active") {
+      u.ap = 2;
+      u.moved = false;
+    }
+  const order = b.units.filter((u) => u.side === "enemy" && u.state === "active");
+  for (const u of order) {
+    if (ended(b)) return;
+    if (u.state !== "active") continue;
+    enemyPlanner(b, u);
+  }
+  if (ended(b)) return;
+  advanceTide(b);
+  checkEnd(b);
+  if (ended(b)) return;
+  b.turn++;
+  spawnReinforcements(b);
+  for (const u of b.units)
+    if (u.side === "ally" && u.state === "active") {
+      u.ap = 2;
+      u.moved = false;
+      u.overwatch = false;
+    }
+  b.phase = "ally";
+  emit(b, { t: "phase", phase: "ally" });
+}
+
+let missionLookup: (id: string) => MissionDef = () => {
+  throw new Error("missions not set");
+};
+export function setMissionLookup(f: (id: string) => MissionDef) {
+  missionLookup = f;
+}
+
+function spawnReinforcements(b: Battle) {
+  const m = missionLookup(b.mission);
+  for (const r of m.reinforcements ?? []) {
+    if (r.turn !== b.turn) continue;
+    let x = r.x;
+    let y = r.y;
+    if (unitAt(b, x, y) || IMPASSABLE[terrainAt(b, x, y)]) continue;
+    const u = makeEnemy(b, r.type, x, y);
+    u.ap = 0;
+    emit(b, { t: "spawn", unit: u.id });
+    log(b, `${u.name}が現れた。`, "warn");
+  }
+}
+
+export function makeEnemy(b: Battle, type: string, x: number, y: number): Unit {
+  const def = ENEMIES[type];
+  if (!def) throw new Error(`enemy ${type}`);
+  b.seq++;
+  const parts: Partial<Record<Slot, PartState>> = {};
+  for (const s of SLOTS) {
+    const id = def.parts[s];
+    if (id) parts[s] = { def: id, hp: part(id).armor };
+  }
+  const u: Unit = {
+    id: `e${b.seq}`,
+    name: def.name,
+    side: "enemy",
+    x,
+    y,
+    parts,
+    ai: def.ai,
+    ap: 2,
+    moved: false,
+    overwatch: false,
+    cargo: [],
+    state: "active",
+    facing: Math.PI,
+    frameId: type,
+    kills: 0,
+  };
+  b.units.push(u);
+  return u;
+}
+
+export type AllyInput = { id: string; name: string; pilotId: string; parts: Partial<Record<Slot, PartState>>; frameId: string };
+
+export function createBattle(
+  m: MissionDef,
+  allies: AllyInput[],
+  pilots: Record<string, Pilot>,
+  seed: number,
+  difficulty: Difficulty,
+): Battle {
+  const h = m.map.length;
+  const w = m.map[0]!.length;
+  const terrain: Terrain[] = [];
+  const height: number[] = [];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      terrain.push(TERRAIN_CHAR[m.map[y]![x]!] ?? "plain");
+      height.push(m.height ? Number(m.height[y]![x] ?? 0) : 0);
+    }
+  const extract = terrain.map((_, i) => (m.extract === "west" ? i % w === 0 : false));
+  if (m.extract !== "west") for (const e of m.extract) extract[e.y * w + e.x] = true;
+  const rate = 1 / m.tide.every;
+  const tide = {
+    start: m.tide.start,
+    acc: 0,
+    rate,
+    delay: m.tide.delay,
+    jitter: m.tide.rowJitter,
+    extra: new Array(h).fill(0),
+    front: new Array(h).fill(m.tide.start),
+    pending: null,
+    lastCall: -9,
+    lastWall: -9,
+  };
+  const b: Battle = {
+    mission: m.id,
+    w,
+    h,
+    terrain,
+    height,
+    pillarHp: terrain.map((t) => (t === "pillar" ? 6 : 0)),
+    extract,
+    units: [],
+    pickups: [],
+    tide,
+    turn: 1,
+    phase: "ally",
+    rng: seedRng(seed),
+    log: [],
+    events: [],
+    seq: 0,
+    pilots: structuredClone(pilots),
+    difficulty,
+    result: null,
+    stats: { shots: 0, hits: 0, actions: 0 },
+  };
+  tide.front = frontFrom(tide, tide.front, 0, tide.extra);
+  allies.forEach((a, i) => {
+    const s = m.allyStart[i];
+    if (!s) return;
+    b.units.push({
+      id: a.id,
+      name: a.name,
+      side: "ally",
+      x: s.x,
+      y: s.y,
+      parts: structuredClone(a.parts),
+      pilotId: a.pilotId,
+      ap: 2,
+      moved: false,
+      overwatch: false,
+      cargo: [],
+      state: "active",
+      facing: 0,
+      frameId: a.frameId,
+      kills: 0,
+    });
+  });
+  for (const e of m.enemies) makeEnemy(b, e.type, e.x, e.y);
+  for (const p of m.pickups) addPickup(b, p.x, p.y, p.label, structuredClone(p.items));
+  log(b, m.objective, "info");
+  return b;
+}
+
+export function allyUnits(b: Battle) {
+  return b.units.filter((u) => u.side === "ally");
+}
+
+export function nextOf<T>(arr: T[], cur: T | undefined, dir: 1 | -1): T | undefined {
+  if (!arr.length) return undefined;
+  const i = cur === undefined ? -1 : arr.indexOf(cur);
+  return arr[(i + dir + arr.length) % arr.length];
+}
+
+export function enemyAimBonus(b: Battle) {
+  return b.difficulty === "easy" ? -12 : b.difficulty === "hard" ? 8 : 0;
+}
+
+export function stoneNextTurn(b: Battle, x: number, y: number): boolean {
+  const f = tideForecast(b, 1);
+  return x >= f[y]!;
+}
+
+export function randomFloat(b: Battle) {
+  return next(b.rng);
+}
+
+function ended(b: Battle): boolean {
+  return b.phase === "ended";
+}

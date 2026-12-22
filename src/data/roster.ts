@@ -1,0 +1,45 @@
+import type { Pilot, PilotTrait, Slot } from "../core/types.ts";
+
+export const TRAITS: Record<PilotTrait, { name: string; desc: string }> = {
+  lead: { name: "導き", desc: "2升以内の僚機の命中＋5。" },
+  scavenger: { name: "拾い屋", desc: "積載＋2。" },
+  swift: { name: "早足", desc: "移動＋1。" },
+  mender: { name: "継ぎ手", desc: "隣の僚機の部位を3直せる。" },
+  sturdy: { name: "頑丈", desc: "負傷が1日早く治る。" },
+  marksman: { name: "狙い手", desc: "部位を狙うときの減り幅が半分。" },
+  steady: { name: "沈着", desc: "構えの射撃が減らない。" },
+};
+
+export const PILOTS: Record<string, Pilot> = {
+  sendo: { id: "sendo", name: "先導", aim: 5, traits: ["lead"], xp: 0, rank: 1, injury: 0, alive: true, avatar: true },
+  haru: { id: "haru", name: "ハル", aim: 0, traits: ["scavenger"], xp: 0, rank: 1, injury: 0, alive: true },
+  mio: { id: "mio", name: "ミオ", aim: 10, traits: ["swift"], xp: 0, rank: 1, injury: 0, alive: true },
+  tou: { id: "tou", name: "トウ", aim: -5, traits: ["mender"], xp: 0, rank: 1, injury: 0, alive: true },
+  sou: { id: "sou", name: "ソウ", aim: 0, traits: ["sturdy"], xp: 0, rank: 1, injury: 0, alive: true },
+};
+
+export const RANK_TRAITS: PilotTrait[][] = [
+  ["marksman", "steady"],
+  ["swift", "scavenger"],
+];
+
+export type FrameTemplate = { id: string; name: string; parts: Partial<Record<Slot, string>> };
+
+export const START_FRAMES: FrameTemplate[] = [
+  { id: "nagi", name: "ナギ", parts: { core: "core_std", legs: "legs_std", armR: "arm_rifle", armL: "arm_blade", back: "back_pack" } },
+  { id: "tsugumi", name: "ツグミ", parts: { core: "core_std", legs: "legs_light", armR: "arm_scatter", armL: "arm_shield" } },
+];
+
+export const SPEAKERS: Record<string, { name: string; mark: string }> = {
+  sendo: { name: "先導", mark: "先" },
+  haru: { name: "ハル", mark: "春" },
+  jin: { name: "ジン", mark: "仁" },
+  sayo: { name: "サヨ", mark: "小" },
+  mio: { name: "ミオ", mark: "澪" },
+  tou: { name: "トウ", mark: "灯" },
+  sou: { name: "ソウ", mark: "草" },
+  roku: { name: "ロク", mark: "六" },
+  eda: { name: "エダ", mark: "枝" },
+  elder: { name: "ニレの長", mark: "楡" },
+  voice: { name: "", mark: "" },
+};
