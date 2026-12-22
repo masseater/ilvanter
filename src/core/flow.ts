@@ -3,12 +3,56 @@ import { scene } from "../data/scenes.ts";
 import { mission } from "../data/missions.ts";
 import { planEnemy } from "./ai.ts";
 import { setEnemyPlanner, setMissionLookup } from "./battle.ts";
-import { canTravel, caught, deployable, finishBattle, passDays, startBattle, travelDays, type Campaign } from "./campaign.ts";
-import { advance, choose, proceed, setScenes, type Shown } from "./story.ts";
+import { canTravel, caught, deployable, finishBattle, passDays, startBattle, tidePerDay, travelDays, type Campaign } from "./campaign.ts";
+import { advance, choose, proceed, setScenes, test, type Scene, type Shown } from "./story.ts";
+import { EVENTS } from "../data/events.ts";
 
 setEnemyPlanner(planEnemy);
 setMissionLookup(mission);
-setScenes(scene);
+const EVENT_BY_ID = new Map<string, Scene>(EVENTS.map((e) => [e.id, e]));
+setScenes((id) => EVENT_BY_ID.get(id) ?? scene(id));
+
+export function pickEvent(c: Campaign): string | null {
+  if (c.flags.ev_day === c.day) return null;
+  const ok = EVENTS.filter((e) => !c.flags[`seen_${e.id}`] && test(c, e.when));
+  if (!ok.length) return null;
+  const total = ok.reduce((a, e) => a + e.weight, 0);
+  let r = ((((c.seed ^ (c.day * 2654435761)) >>> 0) % 1000) / 1000) * total;
+  for (const e of ok) {
+    r -= e.weight;
+    if (r < 0) return e.id;
+  }
+  return ok[ok.length - 1]!.id;
+}
+
+function toHub(c: Campaign) {
+  const ev = c.day > 1 ? pickEvent(c) : null;
+  if (ev) {
+    c.flags.ev_day = c.day;
+    c.flags[`seen_${ev}`] = true;
+    c.stage = { t: "scene", id: ev, pc: 0 };
+  } else c.stage = { t: "hub" };
+}
+
+export function sortieOf(c: Campaign) {
+  const s = node(c.node).sortie;
+  if (!s || c.flags[`sortie_${c.node}`] || c.flags[`sortie_${s.mission}`]) return null;
+  return s;
+}
+
+export const SORTIE_TIDE = 0.5;
+
+export function sortie(c: Campaign) {
+  const s = sortieOf(c);
+  if (c.stage.t !== "hub" || !s) return;
+  c.flags[`sortie_${c.node}`] = true;
+  c.flags[`sortie_${s.mission}`] = true;
+  c.flags.sorties = Number(c.flags.sorties ?? 0) + 1;
+  c.tide += tidePerDay(c) * SORTIE_TIDE;
+  c.journal.push({ day: c.day, text: `半日を使って、${s.label.replace("を漁る", "")}へ寄り道した。` });
+  if (gameOverCheck(c)) return;
+  c.stage = { t: "deploy", mission: s.mission, after: null };
+}
 
 export function gameOverCheck(c: Campaign): boolean {
   if (caught(c)) {
@@ -35,7 +79,8 @@ export function sceneStep(c: Campaign): Shown {
   else if (shown.kind === "end") {
     if (shown.to === "demoEnd") c.stage = { t: "demoEnd" };
     else if (shown.to === "route") c.stage = { t: "route" };
-    else c.stage = { t: "hub" };
+    else if (st.id.startsWith("ev_")) c.stage = { t: "hub" };
+    else toHub(c);
   }
   return shown;
 }
@@ -100,7 +145,8 @@ export function travel(c: Campaign, to: string): string[] {
   c.visited.push(to);
   if (gameOverCheck(c)) return notes;
   const n = node(to);
-  c.stage = n.scene ? { t: "scene", id: n.scene, pc: 0 } : { t: "hub" };
+  if (n.scene) c.stage = { t: "scene", id: n.scene, pc: 0 };
+  else toHub(c);
   return notes;
 }
 

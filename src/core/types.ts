@@ -80,6 +80,7 @@ export type Unit = {
   facing: number;
   frameId?: string;
   kills: number;
+  born?: number;
 };
 
 export type Pickup = {
@@ -127,7 +128,7 @@ export type TideState = {
   jitter: number[];
   extra: number[];
   front: number[];
-  pending: { rows: number[]; amount: number } | null;
+  pending: { rows: number[]; amount: number; turn: number } | null;
   lastCall: number;
   lastWall: number;
 };

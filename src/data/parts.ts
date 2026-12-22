@@ -122,7 +122,7 @@ const list: PartDef[] = [
     value: 5,
     salvageable: true,
     weapon: { name: "重砲", dmg: 7, min: 2, max: 8, acc: 66, falloffFrom: 6, falloff: 4, heavy: true },
-    desc: "動いたターンは撃てない。",
+    desc: "動いた番は撃てない。",
   },
   {
     id: "arm_harpoon",
@@ -177,7 +177,7 @@ const list: PartDef[] = [
     weight: 3,
     value: 5,
     salvageable: true,
-    weapon: { name: "塩槍", dmg: 4, min: 1, max: 2, acc: 84, falloffFrom: 2, falloff: 0, melee: true },
+    weapon: { name: "塩槍", dmg: 3, min: 1, max: 2, acc: 84, falloffFrom: 2, falloff: 0, melee: true },
     desc: "2升先まで届く槍。",
   },
   {
@@ -224,7 +224,7 @@ const list: PartDef[] = [
     value: 3,
     tideSight: 2,
     salvageable: true,
-    desc: "2ターン先の潮が見える。",
+    desc: "2番先の潮が見える。",
   },
   { id: "back_boost", name: "噴射器", slot: "back", armor: 3, weight: 2, value: 3, mp: 1, salvageable: true, desc: "移動＋1。" },
   {

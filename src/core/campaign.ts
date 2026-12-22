@@ -30,7 +30,29 @@ export type MissionReport = {
   turns: number;
   actions: number;
   xp: { pilot: string; gain: number; rankUp: boolean }[];
+  pursuit: string[];
 };
+
+export const PURSUIT_TIDE = 0.1;
+export const PURSUIT_FOOD = 2;
+
+export const PURSUIT_BOSS = 0.4;
+export function pursuers(b: Battle): { beasts: number; raiders: number; boss: boolean; names: string } {
+  let beasts = 0;
+  let keepers = 0;
+  let raiders = 0;
+  let boss = false;
+  for (const u of b.units) {
+    if (u.side !== "enemy" || u.state !== "active") continue;
+    if (u.born !== undefined && b.turn - u.born < 2) continue;
+    if (u.ai === "boss") boss = !!u.parts.back && u.parts.back.hp > 0;
+    else if (u.ai === "raider") raiders++;
+    else if (u.ai === "beast") beasts++;
+    else if (u.ai === "keeper") keepers++;
+  }
+  const names = [beasts ? `白化獣${beasts}体` : "", keepers ? `潮守${keepers}機` : ""].filter(Boolean).join("と");
+  return { beasts: beasts + keepers, raiders, boss, names };
+}
 
 export type Campaign = {
   version: 1;
@@ -57,6 +79,7 @@ export type Campaign = {
 
 export const HOLD_BASE = 30;
 export const CREW_REPAIR = 3;
+export const crewRepair = (c: Campaign) => CREW_REPAIR + Number(c.flags.crew ?? 0);
 
 export function newCampaign(seed: number, difficulty: Difficulty, cycle: number): Campaign {
   const c: Campaign = {
@@ -174,11 +197,12 @@ export function overloaded(c: Campaign): boolean {
 
 export function travelDays(c: Campaign, to: string): number {
   const n = node(to);
-  return (n.days ?? 1) + (overloaded(c) ? 1 : 0);
+  const base = n.id === "cliff" && c.flags.cliff_short ? 1 : (n.days ?? 1);
+  return base + (overloaded(c) ? 1 : 0);
 }
 
 export function consumption(c: Campaign): number {
-  return Math.ceil(c.res.people / 10);
+  return Math.ceil(c.res.people / (c.flags.ration ? 13 : 10));
 }
 
 export function daysUntilCaught(c: Campaign): number {
@@ -200,8 +224,11 @@ export function passDays(c: Campaign, days: number): string[] {
       notes.push(`糧が尽きた。${leave}人が母脚を降りた。`);
     }
     for (const p of Object.values(c.pilots)) if (p.injury > 0) p.injury = Math.max(0, p.injury - (p.traits.includes("sturdy") ? 2 : 1));
-    const mounted = mountedUids(c);
-    for (const p of c.parts) if (mounted.has(p.uid)) p.hp = Math.min(part(p.def).armor, p.hp + CREW_REPAIR);
+    if (c.flags.no_repair_tonight) delete c.flags.no_repair_tonight;
+    else {
+      const mounted = mountedUids(c);
+      for (const p of c.parts) if (mounted.has(p.uid)) p.hp = Math.min(part(p.def).armor, p.hp + crewRepair(c));
+    }
   }
   for (const n of ROUTE) {
     if (n.x <= c.tide && !c.flags[`swallowed_${n.id}`]) {
@@ -322,15 +349,13 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
         }
       }
     } else if (f) {
-      lost.push(f.name);
+      lost.push(`${f.name}（倒れた）`);
     }
   }
   const recovered: string[] = [];
   for (const pk of b.pickups)
     for (const it of pk.items) {
       if (it.kind !== "part" || !it.uid || keep.has(it.uid)) continue;
-      const slot = part(it.def).slot;
-      if (slot !== "core" && slot !== "legs") continue;
       const inst = partByUid(c, it.uid);
       if (!inst) continue;
       inst.hp = it.hp;
@@ -372,6 +397,21 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
   c.stats.shots += b.stats.shots;
   c.stats.hits += b.stats.hits;
   c.stats.turns += b.turn;
+  const pursuit: string[] = [];
+  const pu = pursuers(b);
+  if (pu.beasts) {
+    c.tide += pu.beasts * PURSUIT_TIDE;
+    pursuit.push(`残した${pu.names}が母脚の跡を潮へ伝えた。潮が${(pu.beasts * PURSUIT_TIDE).toFixed(1)}日ぶん近づいた`);
+  }
+  if (pu.boss) {
+    c.tide += PURSUIT_BOSS;
+    pursuit.push(`角の折れていない白蛇が背後で鳴いた。潮が${PURSUIT_BOSS.toFixed(1)}日ぶん近づいた`);
+  }
+  if (pu.raiders) {
+    const food = Math.min(c.res.provisions, pu.raiders * PURSUIT_FOOD);
+    c.res.provisions -= food;
+    pursuit.push(`残した野盗${pu.raiders}人が後をつけ、夜のうちに糧を${food}盗んだ`);
+  }
   const report: MissionReport = {
     mission: b.mission,
     result: b.result,
@@ -381,11 +421,13 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
     turns: b.turn,
     actions: b.stats.actions,
     xp,
+    pursuit,
   };
   c.flags[`done_${b.mission}`] = true;
+  if (b.result === "escaped") c.flags[`escaped_${b.mission}`] = true;
   c.journal.push({
     day: c.day,
-    text: `${mission(b.mission).name}：${brought.length ? brought.join("、") + "を持ち帰った" : "何も持ち帰れなかった"}${lost.length ? `。${lost.join("、")}を失った` : ""}。`,
+    text: `${mission(b.mission).name}：${brought.length ? brought.join("、") + "を持ち帰った" : "何も持ち帰れなかった"}${lost.length ? `。${lost.join("、")}を失った` : ""}。${pursuit.length ? pursuit.join("。") + "。" : ""}`,
   });
   return report;
 }

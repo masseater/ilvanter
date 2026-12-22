@@ -1,0 +1,26 @@
+# イルヴァンタ
+
+- [概要](overview.md)
+- [主な場面](screens.md)
+- [構想](concept.md)
+
+## 20時間分の設計書
+
+- [世界と人物](design/world.md)
+- [繰り返しと規則](design/loop.md)
+- [章立てと物語](design/chapters.md)
+- [規模と増やし方](design/scale.md)
+
+## デモ版
+
+- [デモ版の中身](demo.md)
+
+## 合格条件
+
+- [合格条件と証拠](evidence/index.md)
+  - [ブラウザでの通しと計測](evidence/browser.md)
+  - [必勝戦法がないことの集計](evidence/dominance.md)
+  - [遊ぶ時間の見積もり](evidence/playtime.md)
+  - [評価役の試遊 1回目](evidence/review-1.md)
+  - [評価役の試遊 2回目](evidence/review-2.md)
+- [弱い点](weaknesses.md)

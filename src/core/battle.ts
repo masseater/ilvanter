@@ -32,7 +32,7 @@ export type Command =
   | { t: "move"; unit: string; x: number; y: number }
   | { t: "attack"; unit: string; weapon: Slot; target: string; slot: Slot }
   | { t: "pull"; unit: string; weapon: Slot; pickup: string }
-  | { t: "pickup"; unit: string; pickup: string; take: number[] }
+  | { t: "pickup"; unit: string; pickup: string; take: number[]; leave?: number[] }
   | { t: "drop"; unit: string; index: number }
   | { t: "extract"; unit: string }
   | { t: "overwatch"; unit: string }
@@ -112,8 +112,11 @@ export function weapons(u: Unit): { slot: Slot; w: WeaponDef }[] {
       if (w) out.push({ slot: s, w });
     }
   }
+  if (!out.length && u.side === "ally" && !u.foot && u.parts.core && u.parts.core.hp > 0) out.push({ slot: "core", w: RAM });
   return out;
 }
+
+export const RAM: WeaponDef = { name: "体当たり", dmg: 2, min: 1, max: 1, acc: 70, falloffFrom: 1, falloff: 0, melee: true };
 
 const walksInTide = (u: Unit) => u.ai === "keeper" || u.ai === "boss";
 
@@ -190,9 +193,12 @@ export function coverOf(b: Battle, ax: number, ay: number, tx: number, ty: numbe
   return c;
 }
 
+export function weaponAt(u: Unit, slot: Slot): WeaponDef | undefined {
+  return weapons(u).find((x) => x.slot === slot)?.w;
+}
+
 export function hitInfo(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot): HitInfo {
-  const ap = a.parts[weaponSlot];
-  const w = ap ? part(ap.def).weapon : undefined;
+  const w = weaponAt(a, weaponSlot);
   if (!w) return { chance: 0, parts: [], inRange: false, los: false };
   const d = cheb(a.x, a.y, t.x, t.y);
   const inRange = d >= w.min && d <= w.max;
@@ -242,9 +248,7 @@ export function hitInfo(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slo
 
 export function canAttack(b: Battle, a: Unit, weaponSlot: Slot, t: Unit): boolean {
   if (a.ap < 1 || t.state !== "active" || t.side === a.side || !t.parts.core) return false;
-  const p = a.parts[weaponSlot];
-  if (!p || p.hp <= 0) return false;
-  const w = part(p.def).weapon;
+  const w = weaponAt(a, weaponSlot);
   if (!w) return false;
   if (w.heavy && a.moved) return false;
   const h = hitInfo(b, a, weaponSlot, t, "core");
@@ -393,8 +397,8 @@ function damage(b: Battle, t: Unit, slot: Slot, dmg: number): { destroyed: Slot[
 }
 
 export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, reaction = false) {
-  const p = a.parts[weaponSlot]!;
-  const w = part(p.def).weapon!;
+  const w = weaponAt(a, weaponSlot);
+  if (!w) return;
   const info = hitInfo(b, a, weaponSlot, t, slot);
   const chance = reaction ? Math.max(5, info.chance - 10) : info.chance;
   const hit = roll(b.rng, chance);
@@ -413,11 +417,13 @@ export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, 
       downed: false,
       melee: !!w.melee,
     });
-    log(b, `${a.name}の${w.name}は外れた（${chance}%）。`, "miss");
+    log(b, `${a.name}の${w.name}は外れた（見込み${chance}%）。`, "miss");
     return;
   }
   b.stats.hits += a.side === "ally" ? 1 : 0;
+  const mark = b.log.length;
   const r = damage(b, t, slot, w.dmg);
+  const after = b.log.splice(mark);
   if (r.downed) a.kills++;
   emit(b, {
     t: "shot",
@@ -438,6 +444,7 @@ export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, 
     `${a.name}の${w.name}が${t.name}の${where}。${r.destroyed.length ? r.destroyed.map((s) => SLOT_NAME[s]).join("と") + "が壊れた。" : ""}`,
     "hit",
   );
+  b.log.push(...after);
 }
 
 function triggerOverwatch(b: Battle, mover: Unit) {
@@ -533,13 +540,22 @@ export function apply(b: Battle, c: Command): string | null {
       if (!pk || !adjacentOrSame(u.x, u.y, pk.x, pk.y)) return "届かない";
       const take = [...new Set(c.take)].filter((i) => i >= 0 && i < pk.items.length).sort((a, z) => z - a);
       if (!take.length) return "何も選んでいない";
+      const leave = [...new Set(c.leave ?? [])].filter((i) => i >= 0 && i < u.cargo.length).sort((a, z) => z - a);
       const add = take.reduce((s, i) => s + cargoWeight(pk.items[i]!), 0);
-      if (load(u) + add > capacity(b, u)) return "積みきれない";
-      for (const i of take) u.cargo.push(pk.items.splice(i, 1)[0]!);
+      const off = leave.reduce((s, i) => s + cargoWeight(u.cargo[i]!), 0);
+      if (load(u) - off + add > capacity(b, u)) return "積みきれない";
+      const got = take.map((i) => pk.items.splice(i, 1)[0]!);
+      const left = leave.map((i) => u.cargo.splice(i, 1)[0]!);
+      pk.items.push(...left);
+      u.cargo.push(...got);
       if (!pk.items.length) b.pickups = b.pickups.filter((x) => x !== pk);
       u.ap -= 1;
       emit(b, { t: "pickup", unit: u.id, pickup: pk.id });
-      log(b, `${u.name}が${pk.label}から${take.length}つ積んだ。`, "info");
+      log(
+        b,
+        `${u.name}が${got.map((x) => cargoLabel(x, b.pilots)).join("、")}を積んだ。${left.length ? `代わりに${left.map((x) => cargoLabel(x, b.pilots)).join("、")}を置いた。` : ""}`,
+        "info",
+      );
       return null;
     }
     case "drop": {
@@ -559,7 +575,7 @@ export function apply(b: Battle, c: Command): string | null {
       return null;
     }
     case "extract": {
-      if (u.ap < 1 || !onExtract(b, u)) return "ここからは出られない";
+      if (!onExtract(b, u)) return "ここからは出られない";
       u.state = "out";
       u.ap = 0;
       emit(b, { t: "extract", unit: u.id });
@@ -614,7 +630,8 @@ export function tideForecast(b: Battle, turns: number): number[] {
   const extra = [...t.extra];
   for (let i = 0; i < turns; i++) {
     if (b.turn + i >= t.delay) acc += t.rate;
-    if (i === 0 && t.pending) for (const r of t.pending.rows) extra[r] = extra[r]! + t.pending.amount;
+    if (t.pending && b.turn + i > t.pending.turn && (i === 0 || b.turn + i - 1 <= t.pending.turn))
+      for (const r of t.pending.rows) extra[r] = extra[r]! + t.pending.amount;
     front = frontFrom(t, front, acc, extra);
   }
   return front;
@@ -624,7 +641,7 @@ function advanceTide(b: Battle) {
   const t = b.tide;
   const before = [...t.front];
   if (b.turn >= t.delay) t.acc += t.rate;
-  if (t.pending) {
+  if (t.pending && b.turn > t.pending.turn) {
     for (const r of t.pending.rows) t.extra[r] = t.extra[r]! + t.pending.amount;
     t.pending = null;
   }
@@ -741,6 +758,7 @@ function spawnReinforcements(b: Battle) {
     if (unitAt(b, x, y) || IMPASSABLE[terrainAt(b, x, y)]) continue;
     const u = makeEnemy(b, r.type, x, y);
     u.ap = 0;
+    u.born = b.turn;
     emit(b, { t: "spawn", unit: u.id });
     log(b, `${u.name}が現れた。`, "warn");
   }
