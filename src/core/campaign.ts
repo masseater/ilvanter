@@ -36,18 +36,22 @@ export type MissionReport = {
 export const PURSUIT_TIDE = 0.1;
 export const PURSUIT_FOOD = 2;
 
-export function pursuers(b: Battle): { beasts: number; raiders: number; names: string } {
+export const PURSUIT_BOSS = 0.8;
+export function pursuers(b: Battle): { beasts: number; raiders: number; boss: boolean; names: string } {
   let beasts = 0;
   let keepers = 0;
   let raiders = 0;
+  let boss = false;
   for (const u of b.units) {
     if (u.side !== "enemy" || u.state !== "active") continue;
-    if (u.ai === "raider") raiders++;
+    if (u.born !== undefined && b.turn - u.born < 2) continue;
+    if (u.ai === "boss") boss = !!u.parts.back && u.parts.back.hp > 0;
+    else if (u.ai === "raider") raiders++;
     else if (u.ai === "beast") beasts++;
     else if (u.ai === "keeper") keepers++;
   }
   const names = [beasts ? `白化獣${beasts}体` : "", keepers ? `潮守${keepers}機` : ""].filter(Boolean).join("と");
-  return { beasts: beasts + keepers, raiders, names };
+  return { beasts: beasts + keepers, raiders, boss, names };
 }
 
 export type Campaign = {
@@ -345,15 +349,13 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
         }
       }
     } else if (f) {
-      lost.push(f.name);
+      lost.push(`${f.name}（倒れた）`);
     }
   }
   const recovered: string[] = [];
   for (const pk of b.pickups)
     for (const it of pk.items) {
       if (it.kind !== "part" || !it.uid || keep.has(it.uid)) continue;
-      const slot = part(it.def).slot;
-      if (slot !== "core" && slot !== "legs") continue;
       const inst = partByUid(c, it.uid);
       if (!inst) continue;
       inst.hp = it.hp;
@@ -400,6 +402,10 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
   if (pu.beasts) {
     c.tide += pu.beasts * PURSUIT_TIDE;
     pursuit.push(`残した${pu.names}が母脚の跡を潮へ伝えた。潮が${(pu.beasts * PURSUIT_TIDE).toFixed(1)}日ぶん近づいた`);
+  }
+  if (pu.boss) {
+    c.tide += PURSUIT_BOSS;
+    pursuit.push(`角の折れていない蛇脚が背後で鳴いた。潮が${PURSUIT_BOSS.toFixed(1)}日ぶん近づいた`);
   }
   if (pu.raiders) {
     const food = Math.min(c.res.provisions, pu.raiders * PURSUIT_FOOD);

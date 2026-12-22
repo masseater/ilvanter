@@ -108,6 +108,10 @@ export function sceneScreen(app: App): Screen {
     } else if (current?.kind === "choice") pick(focus);
   };
 
+  const advanceClick = () => {
+    if (current?.kind === "say") advance();
+  };
+
   return {
     mood: "scene",
     mount(_app, el) {
@@ -117,15 +121,15 @@ export function sceneScreen(app: App): Screen {
       textEl = h("p", { class: "line" });
       box = h(
         "div",
-        { class: "dialogue", onclick: advance },
+        { class: "dialogue", onclick: advanceClick },
         h("div", { class: "speaker" }, sealEl, nameEl),
         textEl,
         h("span", { class: "more", "aria-hidden": "true" }, "▼"),
       );
-      narr = h("p", { class: "narration hidden", onclick: advance });
+      narr = h("p", { class: "narration hidden", onclick: advanceClick });
       choices = h("div", { class: "choices-box" });
       const menu = h("button", { class: "corner-menu", onclick: () => app.openMenu() }, "記録・設定");
-      el.append(h("div", { class: "scene-click", onclick: advance }), narr, box, choices, menu);
+      el.append(h("div", { class: "scene-click", onclick: advanceClick }), narr, box, choices, menu);
       step();
     },
     frame(now, dt) {

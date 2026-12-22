@@ -492,11 +492,19 @@ export class BattleView {
         const to = Math.min(b.w, Math.ceil(k === 0 ? m.front[y]! : m.forecast[k - 1]![y]!));
         if (from >= to) continue;
         hatch(g, from * ts, y * ts, (to - from) * ts, ts, k === 0 ? 6 : 9, -Math.PI / 4);
-        g.fillStyle = k === 0 ? "rgba(96,122,130,0.85)" : "rgba(96,122,130,0.5)";
-        g.font = `${Math.max(9, ts * 0.2)}px ${GOTHIC}`;
-        g.textAlign = "left";
-        g.textBaseline = "top";
-        g.fillText(String(k + 1), from * ts + 3, y * ts + 2);
+        g.font = `700 ${Math.max(12, ts * 0.3)}px ${GOTHIC}`;
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        for (let x = from; x < to; x++) {
+          const cx = (x + 0.5) * ts;
+          const cy = (y + 0.5) * ts;
+          g.fillStyle = "rgba(241,235,218,0.9)";
+          g.beginPath();
+          g.arc(cx, cy, ts * 0.17, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = k === 0 ? "#33464d" : "rgba(51,70,77,0.75)";
+          g.fillText(String(k + 1), cx, cy + 1);
+        }
       }
     }
     for (let y = 0; y < b.h; y++) {
@@ -747,7 +755,7 @@ export class BattleView {
       g.font = `bold ${Math.max(9, ts * 0.2)}px ${GOTHIC}`;
       g.textAlign = "right";
       g.textBaseline = "top";
-      g.fillText(`荷${u.cargo.length}`, X + ts * 0.48, Y - ts * 0.5);
+      g.fillText(`積${u.cargo.reduce((s, x) => s + cargoWeight(x), 0)}`, X + ts * 0.48, Y - ts * 0.5);
     }
     if (u.overwatch) {
       g.strokeStyle = u.side === "ally" ? P.ink : P.red;

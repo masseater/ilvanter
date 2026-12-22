@@ -177,7 +177,7 @@ const list: PartDef[] = [
     weight: 3,
     value: 5,
     salvageable: true,
-    weapon: { name: "塩槍", dmg: 4, min: 1, max: 2, acc: 84, falloffFrom: 2, falloff: 0, melee: true },
+    weapon: { name: "塩槍", dmg: 3, min: 1, max: 2, acc: 84, falloffFrom: 2, falloff: 0, melee: true },
     desc: "2升先まで届く槍。",
   },
   {

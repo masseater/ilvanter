@@ -216,7 +216,7 @@ export const EVENTS: DeckEvent[] = [
     when: { flag: "saved_roku" },
     weight: 5,
     steps: [
-      { s: "roku", t: "先導。前哨から逃げるとき、小屋の工具箱だけは抱えてきた。" },
+      { s: "roku", t: "先導。前哨では工具箱を置いてきた。それでも鑢と鏨だけは懐に入れてある。" },
       { s: "roku", t: "借りは返す。ばらした殻の端材を集めるか、甲板で夜番をするか。好きに使ってくれ。" },
       {
         choice: [

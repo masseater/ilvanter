@@ -80,6 +80,7 @@ export type Unit = {
   facing: number;
   frameId?: string;
   kills: number;
+  born?: number;
 };
 
 export type Pickup = {

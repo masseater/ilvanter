@@ -104,6 +104,7 @@ export function hubScreen(app: App): Screen {
   const act = (fn: () => unknown, sound: Parameters<typeof audio.play>[0] = "click") => {
     fn();
     audio.play(sound);
+    app.autosave();
     redraw();
   };
 

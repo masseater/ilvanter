@@ -1,4 +1,4 @@
-import { pursuers, PURSUIT_FOOD, PURSUIT_TIDE } from "../../core/campaign.ts";
+import { pursuers, PURSUIT_BOSS, PURSUIT_FOOD, PURSUIT_TIDE } from "../../core/campaign.ts";
 import { audio } from "../../audio/audio.ts";
 import {
   adjacentOrSame,
@@ -125,6 +125,7 @@ export function battleScreen(app: App): Screen {
       return false;
     }
     undoSnap = before && b.events.every((ev) => ev.t === "move") ? before : null;
+    app.clearToasts("warn");
     queue.push(...b.events.splice(0));
     mode = { k: "idle" };
     reach = null;
@@ -139,6 +140,10 @@ export function battleScreen(app: App): Screen {
     for (const k of Object.keys(b) as (keyof typeof b)[]) delete b[k];
     Object.assign(b, prev);
     undoSnap = null;
+    queue.length = 0;
+    anim = null;
+    disp = snapshot(b);
+    front = [...disp.front];
     audio.play("click");
     mode = { k: "idle" };
     refreshForecast();
@@ -164,16 +169,52 @@ export function battleScreen(app: App): Screen {
     selectUnit(next?.id);
   };
 
+  const shotValue = (u: Unit, t: Unit, ws: Slot, s: Slot) => {
+    const w = weaponAt(u, ws);
+    const p = t.parts[s];
+    if (!w || !p || p.hp <= 0) return -1;
+    const pc = hitInfo(b, u, ws, t, s).chance / 100;
+    const coreHp = t.parts.core?.hp ?? 99;
+    const kill = s === "core" ? w.dmg >= coreHp : w.dmg >= p.hp;
+    return pc * (Math.min(w.dmg, p.hp) + (kill ? (s === "core" ? 8 : 3) : 0));
+  };
+
+  const bestShot = (u: Unit, t: Unit) => {
+    let best: { weapon: Slot; row: number; v: number } | null = null;
+    for (const w of weapons(u)) {
+      if (!canAttack(b, u, w.slot, t)) continue;
+      targetableSlots(t).forEach((s, row) => {
+        const v = shotValue(u, t, w.slot, s);
+        if (!best || v > best.v) best = { weapon: w.slot, row, v };
+      });
+    }
+    return best as { weapon: Slot; row: number; v: number } | null;
+  };
+
   const attackables = (u: Unit) =>
-    b.units.filter((t) => t.side === "enemy" && t.state === "active" && weapons(u).some((w) => canAttack(b, u, w.slot, t)));
+    b.units
+      .filter((t) => t.side === "enemy" && t.state === "active" && weapons(u).some((w) => canAttack(b, u, w.slot, t)))
+      .sort((x, y) => (bestShot(u, y)?.v ?? 0) - (bestShot(u, x)?.v ?? 0));
 
   const startTarget = (t: Unit) => {
     const u = unit(selected);
     if (!u) return;
     const ws = weapons(u).filter((w) => canAttack(b, u, w.slot, t));
     if (!ws.length) return;
-    const prefer = ws.find((w) => mode.k === "target" && w.slot === mode.weapon) ?? ws[0]!;
-    mode = { k: "target", target: t.id, weapon: prefer.slot, row: 0 };
+    const best = bestShot(u, t);
+    const keep = mode.k === "target" && mode.target === t.id ? ws.find((w) => mode.k === "target" && w.slot === mode.weapon) : undefined;
+    const weapon = keep?.slot ?? best?.weapon ?? ws[0]!.slot;
+    const slots = targetableSlots(t);
+    let row = 0;
+    let bv = -1;
+    slots.forEach((s, i) => {
+      const v = shotValue(u, t, weapon, s);
+      if (v > bv) {
+        bv = v;
+        row = i;
+      }
+    });
+    mode = { k: "target", target: t.id, weapon, row };
     audio.play("click");
     refreshReach();
     refreshUi();
@@ -244,7 +285,7 @@ export function battleScreen(app: App): Screen {
       out.push({
         id: "extract",
         label: "離脱",
-        enabled: u.ap >= 1 && onExtract(b, u),
+        enabled: onExtract(b, u),
         why: "朱の破線の升でだけ離脱できる",
         on: () => run({ t: "extract", unit: u.id }),
       });
@@ -348,6 +389,7 @@ export function battleScreen(app: App): Screen {
     const near = pickupsNear(b, u);
     let pk = near.find((p) => p.id === first.id) ?? first;
     const chosen = new Set<number>();
+    const leave = new Set<number>();
     const cap = capacity(b, u);
     const only = pk.items[0];
     if (
@@ -361,7 +403,7 @@ export function battleScreen(app: App): Screen {
       return;
     }
     const render = () => {
-      const base = load(u);
+      const base = load(u) - [...leave].reduce((s, i) => s + cargoWeight(u.cargo[i]!), 0);
       const add = [...chosen].reduce((s, i) => s + cargoWeight(pk.items[i]!), 0);
       const over = base + add > cap;
       const halfWarn = !over && (base + add) * 2 > cap;
@@ -411,6 +453,34 @@ export function battleScreen(app: App): Screen {
             );
           }),
         ),
+        u.cargo.length
+          ? h(
+              "div",
+              { class: "leave-box" },
+              h("h4", null, "積んでいる荷　押すと、ここに置いていく"),
+              h(
+                "ul",
+                { class: "cargo-list" },
+                u.cargo.map((it, i) =>
+                  h(
+                    "li",
+                    {
+                      class: leave.has(i) ? "on leave" : "",
+                      onclick: () => {
+                        if (leave.has(i)) leave.delete(i);
+                        else leave.add(i);
+                        audio.play("hover");
+                        render();
+                      },
+                    },
+                    h("span", { class: "check" }, leave.has(i) ? "置" : "積"),
+                    h("span", { class: "name" }, cargoLine(it)),
+                    h("span", { class: "w" }, `重さ ${cargoWeight(it)}`),
+                  ),
+                ),
+              ),
+            )
+          : null,
         h(
           "p",
           { class: `loadline ${over ? "bad" : halfWarn ? "warn" : ""}` },
@@ -427,10 +497,10 @@ export function battleScreen(app: App): Screen {
               class: "btn primary",
               disabled: over || chosen.size === 0,
               onclick: () => {
-                if (run({ t: "pickup", unit: u.id, pickup: pk.id, take: [...chosen] })) audio.play("pickup");
+                if (run({ t: "pickup", unit: u.id, pickup: pk.id, take: [...chosen], leave: [...leave] })) audio.play("pickup");
               },
             },
-            "積む",
+            leave.size ? "置いて積む" : "積む",
           ),
         ),
       );
@@ -697,7 +767,7 @@ export function battleScreen(app: App): Screen {
 
   const tideLater = () => {
     for (let k = 1; k < forecast.length; k++)
-      if (forecast[k]!.some((f, y) => f < forecast[0]![y]!)) return `次の番は動かない。${k + 1}番後に進む`;
+      if (forecast[k]!.some((f, y) => f < forecast[0]![y]!)) return `この番は動かない。第${b.turn + k}番の終わりに進む`;
     return "しばらく動かない";
   };
 
@@ -731,7 +801,7 @@ export function battleScreen(app: App): Screen {
       }
       if (sel.ap > 0 && attackables(sel).length) return { id: "t-attack", text: "赤い括弧の敵を押すと、狙う部位を選べる" };
       if (allies.every((u) => u.ap === 0))
-        return { id: "t-end", text: `［番を終える ${keyLabel(app.settings.keys.endTurn)}］。白い斜線の升は次の番に潮に呑まれる` };
+        return { id: "t-end", text: `［番を終える ${keyLabel(app.settings.keys.endTurn)}］。1の付いた升は、この番の終わりに潮に呑まれる` };
     }
     if (allies.some((u) => u.foot) && !seen("foot"))
       return { id: "foot", text: `殻を失った乗り手は歩いて逃げられる。隣の僚機で［背負う ${keyLabel(app.settings.keys.carry)}］` };
@@ -764,7 +834,7 @@ export function battleScreen(app: App): Screen {
         "div",
         { class: "bt-tide" },
         h("span", { class: "lbl" }, "潮"),
-        h("span", null, maxAdv > 0 ? `次の番の終わりに最大${maxAdv}升進む` : tideLater()),
+        h("span", null, maxAdv > 0 ? `この番の終わりに最大${maxAdv}升進む` : tideLater()),
         b.tide.pending ? h("span", { class: "red" }, "　角に招かれた列が2升進む") : null,
       ),
       h(
@@ -776,6 +846,7 @@ export function battleScreen(app: App): Screen {
           const parts = [
             pu.beasts ? `${pu.names}は潮を${(pu.beasts * PURSUIT_TIDE).toFixed(1)}日早める` : "",
             pu.raiders ? `野盗${pu.raiders}は糧を${pu.raiders * PURSUIT_FOOD}盗む` : "",
+            pu.boss ? `角のある蛇脚は潮を${PURSUIT_BOSS.toFixed(1)}日早める` : "",
           ].filter(Boolean);
           return parts.length ? h("small", null, `残して帰れば、${parts.join("。")}`) : null;
         })(),
@@ -835,7 +906,7 @@ export function battleScreen(app: App): Screen {
         "ul",
         null,
         h("li", null, h("i", { class: "sw tide" }), "白　潮。触れた殻は石になる"),
-        h("li", null, h("i", { class: "sw hatch" }), "斜線　これから潮が来る升。数字はあと何番で来るか"),
+        h("li", null, h("i", { class: "sw hatch" }), "斜線と数字　潮が来る升。1はこの番の終わり、2はその次の番の終わり"),
         h("li", null, h("i", { class: "sw exit" }), "朱の破線　ここで離脱できる"),
         h("li", null, h("i", { class: "sw reach" }), "黄　この番に歩ける升"),
       ),
@@ -1179,7 +1250,7 @@ export function battleScreen(app: App): Screen {
       if (b.height[idx(b, x, y)]! > 0) lines.push("高台　撃ち下ろしは命中+10");
       if (b.extract[idx(b, x, y)]) lines.push("朱の破線　ここで離脱できる");
       const k = tideTurnsAt(x, y);
-      if (k) lines.push(k === 1 ? "次の番に潮が来る" : `${k}番後に潮が来る`);
+      if (k) lines.push(k === 1 ? "この番の終わりに潮が来る" : `第${b.turn + k - 1}番の終わりに潮が来る`);
     }
     const u = unit(selected);
     if (u && reach?.has(idx(b, x, y)) && !(u.x === x && u.y === y)) {

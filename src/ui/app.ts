@@ -153,6 +153,10 @@ export class App {
     window.setTimeout(() => el.remove(), 3200);
   }
 
+  clearToasts(tone?: "info" | "warn") {
+    for (const el of [...this.toastRoot.children]) if (!tone || el.classList.contains(tone)) el.remove();
+  }
+
   newGame(cycle: number) {
     const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
     this.c = newCampaign(seed, this.settings.difficulty, cycle);

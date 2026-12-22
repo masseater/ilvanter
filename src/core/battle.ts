@@ -32,7 +32,7 @@ export type Command =
   | { t: "move"; unit: string; x: number; y: number }
   | { t: "attack"; unit: string; weapon: Slot; target: string; slot: Slot }
   | { t: "pull"; unit: string; weapon: Slot; pickup: string }
-  | { t: "pickup"; unit: string; pickup: string; take: number[] }
+  | { t: "pickup"; unit: string; pickup: string; take: number[]; leave?: number[] }
   | { t: "drop"; unit: string; index: number }
   | { t: "extract"; unit: string }
   | { t: "overwatch"; unit: string }
@@ -540,18 +540,20 @@ export function apply(b: Battle, c: Command): string | null {
       if (!pk || !adjacentOrSame(u.x, u.y, pk.x, pk.y)) return "届かない";
       const take = [...new Set(c.take)].filter((i) => i >= 0 && i < pk.items.length).sort((a, z) => z - a);
       if (!take.length) return "何も選んでいない";
+      const leave = [...new Set(c.leave ?? [])].filter((i) => i >= 0 && i < u.cargo.length).sort((a, z) => z - a);
       const add = take.reduce((s, i) => s + cargoWeight(pk.items[i]!), 0);
-      if (load(u) + add > capacity(b, u)) return "積みきれない";
-      for (const i of take) u.cargo.push(pk.items.splice(i, 1)[0]!);
+      const off = leave.reduce((s, i) => s + cargoWeight(u.cargo[i]!), 0);
+      if (load(u) - off + add > capacity(b, u)) return "積みきれない";
+      const got = take.map((i) => pk.items.splice(i, 1)[0]!);
+      const left = leave.map((i) => u.cargo.splice(i, 1)[0]!);
+      pk.items.push(...left);
+      u.cargo.push(...got);
       if (!pk.items.length) b.pickups = b.pickups.filter((x) => x !== pk);
       u.ap -= 1;
       emit(b, { t: "pickup", unit: u.id, pickup: pk.id });
       log(
         b,
-        `${u.name}が${u.cargo
-          .slice(-take.length)
-          .map((x) => cargoLabel(x, b.pilots))
-          .join("、")}を積んだ。`,
+        `${u.name}が${got.map((x) => cargoLabel(x, b.pilots)).join("、")}を積んだ。${left.length ? `代わりに${left.map((x) => cargoLabel(x, b.pilots)).join("、")}を置いた。` : ""}`,
         "info",
       );
       return null;
@@ -573,7 +575,7 @@ export function apply(b: Battle, c: Command): string | null {
       return null;
     }
     case "extract": {
-      if (u.ap < 1 || !onExtract(b, u)) return "ここからは出られない";
+      if (!onExtract(b, u)) return "ここからは出られない";
       u.state = "out";
       u.ap = 0;
       emit(b, { t: "extract", unit: u.id });
@@ -756,6 +758,7 @@ function spawnReinforcements(b: Battle) {
     if (unitAt(b, x, y) || IMPASSABLE[terrainAt(b, x, y)]) continue;
     const u = makeEnemy(b, r.type, x, y);
     u.ap = 0;
+    u.born = b.turn;
     emit(b, { t: "spawn", unit: u.id });
     log(b, `${u.name}が現れた。`, "warn");
   }

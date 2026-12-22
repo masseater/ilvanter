@@ -2026,3 +2026,21 @@ small.why .nw {
   margin-right: 0.8em;
   white-space: nowrap;
 }
+
+.leave-box {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--rule);
+}
+
+.leave-box h4 {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink2);
+  margin-bottom: 4px;
+}
+
+.cargo-list li.leave .name {
+  text-decoration: line-through;
+  color: var(--red);
+}
