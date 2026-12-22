@@ -33,6 +33,8 @@ export type ViewModel = {
   gateHi?: Set<number>;
   hint?: { x: number; y: number };
   aims?: { from: string; to: string; strong: boolean }[];
+  doomed?: Set<string>;
+  incoming?: { x: number; y: number; in: number; name: string }[];
 };
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -572,9 +574,11 @@ export class BattleView {
     }
 
     if (m.aims?.length) this.drawAims(m);
+    if (m.incoming?.length) this.drawIncoming(m, now);
 
     const order = [...snap.units].filter((u) => u.state === "active").sort((a, z) => a.y - z.y);
     for (const u of order) this.drawUnit(m, u, now);
+    for (const u of order) if (m.doomed?.has(u.id)) this.drawDoomed(m, u, now);
     if (m.aims?.length) this.drawAimCounts(m);
 
     if (m.hover && m.hover.x >= 0 && m.hover.y >= 0 && m.hover.x < b.w && m.hover.y < b.h) {
@@ -958,6 +962,57 @@ export class BattleView {
     }
     drawFrame(g, u.parts, styleFor(u.side, u.ai), X, Y, u.ai === "boss" ? R * 1.3 : R, face, now);
     this.upright(g, X, Y, (X, Y) => this.drawUnitMarks(u, X, Y));
+  }
+
+  private drawIncoming(m: ViewModel, now: number) {
+    const g = this.g;
+    const ts = this.ts;
+    for (const r of m.incoming ?? []) {
+      const X = (r.x + 0.5) * ts;
+      const Y = (r.y + 0.5) * ts;
+      g.save();
+      g.strokeStyle = P.red;
+      g.lineWidth = r.in === 1 ? 2 : 1.3;
+      g.setLineDash([4, 3]);
+      g.lineDashOffset = -now * 12;
+      g.beginPath();
+      g.arc(X, Y, ts * 0.42, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+      g.fillStyle = P.red;
+      g.font = `bold ${Math.max(11, ts * 0.26)}px ${MINCHO}`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      this.upright(g, X, Y, (tx, ty) => g.fillText(r.in === 1 ? "次に来" : "来", tx, ty));
+    }
+  }
+
+  private drawDoomed(m: ViewModel, u: Unit, now: number) {
+    const g = this.g;
+    const ts = this.ts;
+    const pos = m.pos.get(u.id) ?? { x: u.x, y: u.y };
+    const X = (pos.x + 0.5) * ts;
+    const Y = (pos.y + 0.5) * ts;
+    const pulse = 0.5 + Math.sin(now * 6) * 0.5;
+    g.save();
+    g.strokeStyle = P.red;
+    g.lineWidth = 2 + pulse * 1.5;
+    g.strokeRect(pos.x * ts + 2, pos.y * ts + 2, ts - 4, ts - 4);
+    g.restore();
+    this.upright(g, X, Y, (tx, ty) => {
+      const r = Math.max(9, ts * 0.22);
+      const cx = tx + ts * 0.32;
+      const cy = ty - ts * 0.32;
+      g.fillStyle = P.red;
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#f1ebda";
+      g.font = `bold ${r * 1.2}px ${MINCHO}`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("呑", cx, cy + 1);
+    });
   }
 
   private drawUnitMarks(u: Unit, X: number, Y: number) {

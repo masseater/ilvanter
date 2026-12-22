@@ -11,6 +11,7 @@ import {
   chooseAim,
   canAttack,
   capacity,
+  cargoLabel,
   cargoWeight,
   coverOf,
   emit,
@@ -21,6 +22,9 @@ import {
   setTerrain,
   gateTargets,
   gateClosed,
+  hornHidden,
+  hitDamage,
+  nextRing,
   moveRange,
   onExtract,
   reachable,
@@ -29,7 +33,7 @@ import {
   weapons,
   type Command,
 } from "./battle.ts";
-import { BLOCKS, COST, DIRS4, IMPASSABLE, cheb, idx, inside, manh, terrainAt } from "./grid.ts";
+import { BLOCKS, COST, DIRS4, IMPASSABLE, cheb, idx, inside, lineOfSight, manh, terrainAt } from "./grid.ts";
 import { int } from "./rng.ts";
 import type { Battle, Cargo, Slot, Unit } from "./types.ts";
 
@@ -81,9 +85,9 @@ function bestAttack(
     for (const { slot: ws, w } of weapons(a)) {
       if (!canAttack(b, a, ws, t)) continue;
       for (const s of pref(a, t)) {
-        if (!intact(t, s)) continue;
+        if (!intact(t, s) || hornHidden(b, t, s)) continue;
         const h = hitInfo(b, a, ws, t, s);
-        const ev = value(a, t, s, h.chance, w.dmg);
+        const ev = value(a, t, s, h.chance, hitDamage(b, a, w, t, s));
         if (!best || ev > best.ev) best = { cmd: { t: "attack", unit: a.id, weapon: ws, target: t.id, slot: s }, ev };
       }
     }
@@ -130,8 +134,8 @@ function exposure(b: Battle, u: Unit, x: number, y: number): number {
   return e;
 }
 
-export type AllyPolicy = "assault" | "dismantle" | "cautious" | "greedy" | "tactician" | "evasive";
-export const ALLY_POLICIES: AllyPolicy[] = ["assault", "dismantle", "cautious", "greedy", "tactician", "evasive"];
+export type AllyPolicy = "assault" | "dismantle" | "cautious" | "greedy" | "tactician" | "evasive" | "horn";
+export const ALLY_POLICIES: AllyPolicy[] = ["assault", "dismantle", "cautious", "greedy", "tactician", "evasive", "horn"];
 
 type Profile = {
   loot: number;
@@ -164,7 +168,21 @@ const PROFILES: Record<AllyPolicy, Profile> = {
   greedy: { loot: 2.2, margin: 1, exposure: 0.4, pref: prefCore, approach: 0.5, rescue: true, overwatch: false, dropForPeople: false },
   tactician: { loot: 1, margin: 2, exposure: 0.9, pref: prefAll, approach: 0.6, rescue: true, overwatch: true, dropForPeople: true },
   evasive: { loot: 1, margin: 2, exposure: 0.9, pref: prefAll, approach: 0.6, rescue: true, overwatch: true, dropForPeople: true },
+  horn: { loot: 1, margin: 2, exposure: 0.9, pref: prefAll, approach: 0.6, rescue: true, overwatch: true, dropForPeople: true },
 };
+
+const HORN_SETUP: Partial<Record<AllyPolicy, number>> = { horn: 40, tactician: 12, dismantle: 12 };
+
+function hornWindow(b: Battle, policy: AllyPolicy): Unit | undefined {
+  return b.units.find(
+    (e) =>
+      e.ai === "boss" &&
+      e.state === "active" &&
+      !e.frenzy &&
+      intact(e, "back") &&
+      (policy === "horn" || e.raised === b.turn || nextRing(b, e) === b.turn),
+  );
+}
 
 function evade(b: Battle, u: Unit, forecasts: number[][]): Command | null {
   const aimers = aimedAt(b, u);
@@ -193,12 +211,17 @@ function evade(b: Battle, u: Unit, forecasts: number[][]): Command | null {
 function allyAttackValue(b: Battle, policy: AllyPolicy) {
   return (_a: Unit, t: Unit, s: Slot, chance: number, dmg: number) => {
     let v = killValue(t, s, dmg);
-    if (policy === "tactician" || policy === "dismantle") {
+    if (t.ai === "chief") v += 6;
+    if (t.ai === "porter") v += 4 + (t.cargo.length ? 6 : 0);
+    if (t.ai === "sniper") v += 2;
+    if (policy === "horn" && s === "back" && part(t.parts.back!.def).tideCall) v += 60;
+    if (t.frenzy && s === "legs" && policy !== "assault" && policy !== "greedy") v += 16;
+    if (policy === "tactician" || policy === "dismantle" || policy === "horn") {
       if (s === "back" && part(t.parts.back!.def).tideCall) v += gateClosed(b) ? 24 : 14;
       if (s === "armL" && part(t.parts.armL!.def).shield) v += 3;
       if ((s === "armL" || s === "armR") && t.parts[s]!.hp <= dmg) v += part(t.parts[s]!.def).weapon?.dmg ?? 0;
       if (s === "legs" && t.parts.legs!.hp <= dmg) v += 3;
-      if (policy === "tactician" && s !== "core" && t.parts[s]!.hp <= dmg) v -= part(t.parts[s]!.def).value * 0.4;
+      if ((policy === "tactician" || policy === "horn") && s !== "core" && t.parts[s]!.hp <= dmg) v -= part(t.parts[s]!.def).value * 0.4;
     }
     return (chance / 100) * v + (policy === "assault" ? 0 : threatOf(t) * 0.05);
   };
@@ -323,6 +346,10 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
     }
   }
   const lowCore = (u.parts.core?.hp ?? 0) <= part(u.parts.core!.def).armor * (u.pilotId && b.pilots[u.pilotId]?.avatar ? 0.5 : 0.35);
+  if (policy === "horn" && !lowCore) {
+    const hc = hornCommand(b, u, forecasts);
+    if (hc) return hc;
+  }
   const mp = moveRange(b, u);
   const turnsOut = Math.ceil(exitDist(b, u.x, u.y) / Math.max(1, mp));
   const margin = tideMargin(b, u.x, u.y, forecasts) - turnsOut;
@@ -361,6 +388,10 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
   }
 
   const attack = bestAttack(b, u, pr.pref, allyAttackValue(b, policy));
+  if (attack && attack.cmd.t === "attack" && attack.cmd.slot === "back" && HORN_SETUP[policy]) {
+    const t = b.units.find((x) => x.id === (attack.cmd as { target: string }).target);
+    if (t?.ai === "boss" && tideMargin(b, u.x, u.y, forecasts) > 1) return attack.cmd;
+  }
   const brk = gateClosed(b) && openPathDist(b, u.x, u.y) > exitDist(b, u.x, u.y) + 6 ? bestBreak(b, u) : null;
   if (brk && (retreat || !attack || attack.ev < 1.2)) return brk;
   if (!retreat && attack && attack.ev > 1.2 && !(margin <= pr.margin + 1 && u.ap === 2)) return attack.cmd;
@@ -374,6 +405,7 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
 
   if ((u.ap >= 1 && !retreat) || (u.ap >= 1 && retreat)) {
     const reach = reachable(b, u);
+    const horn = hornWindow(b, policy);
     let best: { x: number; y: number; s: number } | null = null;
     for (const k of reach.keys()) {
       const x = k % b.w;
@@ -407,6 +439,12 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
             const atk = withPos(u, x, y, () => bestAttack(b, u, pr.pref, allyAttackValue(b, policy)));
             if (atk) s += atk.ev * 3;
           }
+          const setup = HORN_SETUP[policy];
+          if (setup && horn) {
+            const d = cheb(x, y, horn.x, horn.y);
+            if (weapons(u).some((w) => !w.w.pull && d >= w.w.min && d <= w.w.max)) s += setup;
+            else s -= Math.min(6, d) * setup * 0.05;
+          }
         } else {
           s -= exitDist(b, x, y) * 2;
         }
@@ -419,6 +457,35 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
   if (attack && attack.ev > 0.3) return attack.cmd;
   if (pr.overwatch && enemies.length && weapons(u).some((w) => !w.w.heavy && !w.w.pull)) return { t: "overwatch", unit: u.id };
   return null;
+}
+
+function hornCommand(b: Battle, u: Unit, forecasts: number[][]): Command | null {
+  const boss = b.units.find((e) => e.ai === "boss" && e.state === "active" && !e.frenzy && intact(e, "back"));
+  if (!boss) return null;
+  if (tideMargin(b, u.x, u.y, forecasts) <= 1) return null;
+  const ws = weapons(u).filter((w) => !w.w.pull);
+  if (!ws.length) return null;
+  if (boss.raised === b.turn) {
+    const shot = bestAttack(b, u, () => ["back"], allyAttackValue(b, "horn"), boss);
+    if (shot) return shot.cmd;
+  }
+  if (u.moved) return null;
+  const inRange = (x: number, y: number) => {
+    const d = cheb(x, y, boss.x, boss.y);
+    return ws.some((w) => d >= Math.max(2, w.w.min) && d <= w.w.max) && withPos(u, x, y, () => lineOfSight(b, x, y, boss.x, boss.y));
+  };
+  const reach = reachable(b, u);
+  let best: { x: number; y: number; s: number } | null = null;
+  for (const k of reach.keys()) {
+    const x = k % b.w;
+    const y = Math.floor(k / b.w);
+    const tm = tideMargin(b, x, y, forecasts);
+    if (tm <= 2) continue;
+    const s = (inRange(x, y) ? 50 : -cheb(x, y, boss.x, boss.y) * 3) - exposure(b, u, x, y) * 2 + coverOf(b, boss.x, boss.y, x, y) * 4;
+    if (!best || s > best.s) best = { x, y, s };
+  }
+  if (!best || (best.x === u.x && best.y === u.y)) return null;
+  return { t: "move", unit: u.id, x: best.x, y: best.y };
 }
 
 function bestBreak(b: Battle, u: Unit): Command | null {
@@ -461,9 +528,16 @@ function enemyAttackValue(_a: Unit, t: Unit, s: Slot, chance: number, dmg: numbe
   return (chance / 100) * v;
 }
 
+function ring(b: Battle, u: Unit) {
+  if (u.raised === b.turn + 1) return;
+  u.raised = b.turn + 1;
+  u.rings = (u.rings ?? 0) + 1;
+}
+
 function bossAbilities(b: Battle, u: Unit): boolean {
   const allies = active(b, "ally");
-  if (!allies.length) return false;
+  if (!allies.length || u.frenzy) return false;
+  if (b.ringLimit !== undefined && (u.rings ?? 0) >= b.ringLimit) return false;
   let rang = false;
   if (intact(u, "back") && part(u.parts.back!.def).tideCall && b.turn - b.tide.lastCall >= 3) {
     const rows = [...new Set(allies.flatMap((a) => [a.y - 1, a.y, a.y + 1]))].filter((r) => r >= 0 && r < b.h);
@@ -472,7 +546,12 @@ function bossAbilities(b: Battle, u: Unit): boolean {
     b.tide.pending = { rows: chosen, amount: 2, turn: b.turn };
     b.tide.lastCall = b.turn;
     emit(b, { t: "call", rows: chosen });
-    b.log.push({ turn: b.turn, text: "白蛇が角を鳴らし、潮を招いた。印の列は次の番の終わりに2列進む。", tone: "warn" });
+    b.log.push({
+      turn: b.turn,
+      text: "白蛇が角を鳴らし、潮を招いた。印の列は次の番の終わりに2列進む。角が胴から持ち上がった。次の番だけ撃てる。",
+      tone: "warn",
+    });
+    ring(b, u);
     rang = true;
   }
   if ((b.gate ?? []).length) {
@@ -482,6 +561,7 @@ function bossAbilities(b: Battle, u: Unit): boolean {
       b.tide.lastWall = b.turn;
       emit(b, { t: "wall", cells });
       b.log.push({ turn: b.turn, text: "白蛇が角を鳴らした。崩れた塩の門が、また白く立ち上がった。", tone: "warn" });
+      ring(b, u);
       rang = true;
     }
     return rang;
@@ -516,7 +596,35 @@ function bossAbilities(b: Battle, u: Unit): boolean {
 }
 
 function edgeDistance(b: Battle, x: number, y: number) {
-  return Math.min(y, b.h - 1 - y);
+  return Math.min(y, b.h - 1 - y, x);
+}
+
+export function lootValue(b: Battle, u: Unit, p: { x: number; y: number; items: Cargo[] }): number {
+  const room = capacity(b, u) - load(u);
+  const v = p.items.reduce((a, c) => a + (c.kind !== "person" && c.kind !== "pilot" && cargoWeight(c) <= room ? cargoValue(c) : 0), 0);
+  return v <= 0 ? 0 : v - manh(u.x, u.y, p.x, p.y) * 0.6;
+}
+
+export function chooseLoot(b: Battle, u: Unit): string | undefined {
+  if (u.ai !== "porter" || u.routed || u.cargo.length) return undefined;
+  const wanted = u.want ? b.pickups.find((p) => p.key === u.want && lootValue(b, u, { ...p, x: u.x, y: u.y }) > 0) : undefined;
+  if (wanted) return wanted.id;
+  let best: { id: string; v: number } | undefined;
+  for (const p of b.pickups) {
+    const v = lootValue(b, u, p);
+    if (v > 0 && (!best || v > best.v)) best = { id: p.id, v };
+  }
+  return best?.id;
+}
+
+function flee(b: Battle, u: Unit, forecasts: number[][]): Command | null {
+  if (edgeDistance(b, u.x, u.y) === 0) return { t: "extract", unit: u.id };
+  return stepToward(
+    b,
+    u,
+    (x, y) => edgeDistance(b, x, y) * 10,
+    (x, y) => (x >= forecasts[0]![y]! ? 500 : 0),
+  );
 }
 
 export function planEnemy(b: Battle, u: Unit) {
@@ -540,7 +648,8 @@ export function planEnemy(b: Battle, u: Unit) {
     if (!cmd) break;
     if (cmd.t === "extract") {
       u.state = "out";
-      b.log.push({ turn: b.turn, text: `${u.name}が荷を抱えて逃げ去った。`, tone: "warn" });
+      const took = u.cargo.map((c) => cargoLabel(c, b.pilots)).join("、");
+      b.log.push({ turn: b.turn, text: took ? `${u.name}が${took}を抱えて逃げ去った。` : `${u.name}が戦場から逃げ去った。`, tone: "warn" });
       emit(b, { t: "extract", unit: u.id });
       break;
     }
@@ -564,14 +673,31 @@ function chooseEnemyCommand(b: Battle, u: Unit): Command | null {
   const allies = active(b, "ally");
   const forecasts = [1, 2, 3].map((k) => tideForecast(b, k));
   const immune = u.ai === "keeper" || u.ai === "boss";
-  const fleeing = u.ai === "raider" && load(u) >= 3;
-  if (fleeing) {
-    if (edgeDistance(b, u.x, u.y) === 0) return { t: "extract", unit: u.id };
+  const fleeing = u.routed || ((u.ai === "raider" || u.ai === "porter") && load(u) >= (u.ai === "porter" ? 1 : 3));
+  if (fleeing) return flee(b, u, forecasts);
+  if (u.ai === "porter") {
+    const pk = b.pickups.find((p) => p.id === u.loot) ?? b.pickups.find((p) => p.id === chooseLoot(b, u));
+    if (!pk) return flee(b, u, forecasts);
+    u.loot = pk.id;
+    if (adjacentOrSame(u.x, u.y, pk.x, pk.y)) {
+      const room = capacity(b, u) - load(u);
+      const take: number[] = [];
+      let used = 0;
+      pk.items.forEach((c, i) => {
+        if (c.kind === "person" || c.kind === "pilot") return;
+        if (used + cargoWeight(c) <= room) {
+          take.push(i);
+          used += cargoWeight(c);
+        }
+      });
+      if (take.length) return { t: "pickup", unit: u.id, pickup: pk.id, take };
+      return flee(b, u, forecasts);
+    }
     return stepToward(
       b,
       u,
-      (x, y) => edgeDistance(b, x, y) * 10,
-      (x, y) => (x >= forecasts[0]![y]! ? 500 : 0),
+      (x, y) => manh(x, y, pk.x, pk.y) * 10,
+      (x, y) => (x >= forecasts[0]![y]! ? 500 : x >= forecasts[1]![y]! ? 40 : 0),
     );
   }
   if (u.ai === "raider" && u.ap >= 1) {
@@ -590,9 +716,10 @@ function chooseEnemyCommand(b: Battle, u: Unit): Command | null {
   }
   const target = aimOf(b, u);
   const now = target ? bestAttack(b, u, enemyPref(b), enemyAttackValue, target) : null;
-  if (now && (u.moved || u.ai === "guard" || now.ev > 2.5)) return now.cmd;
+  const still = (u.ai === "guard" || u.ai === "sniper") && stride(b, u) === 0;
+  if (now && (u.moved || still || now.ev > 2.5)) return now.cmd;
   if (u.ap < 1) return null;
-  if (u.ai === "guard" && stride(b, u) === 0 && u.x < forecasts[1]![u.y]!) return null;
+  if (still && u.x < forecasts[1]![u.y]!) return null;
   const reach = reachable(b, u);
   let best: { x: number; y: number; s: number } | null = null;
   const approach = u.ai === "beast" ? 3 : u.ai === "keeper" ? 2 : u.ai === "boss" ? 1.2 : u.ai === "guard" ? 0 : 0.8;

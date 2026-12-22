@@ -1,10 +1,10 @@
-import { runAllyTurn, planEnemy, type AllyPolicy } from "../src/core/ai.ts";
-import { createBattle, setEnemyPlanner, setMissionLookup } from "../src/core/battle.ts";
+import { runAllyTurn, planEnemy, chooseLoot, type AllyPolicy } from "../src/core/ai.ts";
+import { createBattle, setEnemyPlanner, setLootPicker } from "../src/core/battle.ts";
 import { part } from "../src/data/parts.ts";
 import { mission } from "../src/data/missions.ts";
 import { PILOTS, START_FRAMES } from "../src/data/roster.ts";
 setEnemyPlanner(planEnemy);
-setMissionLookup(mission);
+setLootPicker(chooseLoot);
 const [mid = "outpost", pol = "dismantle", seed = "100"] = process.argv.slice(2);
 const extra0 = [
   { id: "f3", name: "クグイ", parts: { core: "core_old", legs: "legs_raider", armR: "arm_rifle", armL: "arm_hook" } },

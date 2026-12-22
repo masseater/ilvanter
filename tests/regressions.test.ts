@@ -14,8 +14,14 @@ import {
   tideForecast,
   tidePlan,
   weapons,
+  weaponAt,
+  hitDamage,
+  nextRing,
+  stride,
+  FRENZY_STRIDE,
+  targetableSlots,
 } from "../src/core/battle.ts";
-import { ECHO_GATE_HP, echoNotes, frameStats, newCampaign, startBattle, type Campaign } from "../src/core/campaign.ts";
+import { ECHO_GATE_HP, echoNotes, fieldMission, frameStats, newCampaign, startBattle, type Campaign } from "../src/core/campaign.ts";
 import { autosaveSlots, doomed, endBattle, leaveResult, rest } from "../src/core/flow.ts";
 import { readSave, writeSave, type KV } from "../src/core/save.ts";
 import { MISSIONS } from "../src/data/missions.ts";
@@ -59,7 +65,7 @@ describe("潮の寄せで戦場が始まる前に壊れない", () => {
       }
     });
 
-  test("6つの方針の通しで、どの戦場も開始時に潮の中の敵や荷が無く、増援は潮の外に出る", () => {
+  test("全ての方針の通しで、どの戦場も開始時に潮の中の敵や荷が無く、増援は潮の外に出る", () => {
     setRecordEvents(true);
     const bad: string[] = [];
     for (const p of CAMPAIGN_POLICIES)
@@ -184,6 +190,7 @@ describe("塩の峠は素通りできない", () => {
     const shell = b.units.find((u) => u.side === "ally" && !u.foot)!;
     const boss = b.units.find((u) => u.ai === "boss")!;
     boss.parts.back!.hp = 1;
+    boss.raised = b.turn;
     shell.x = boss.x + 3;
     shell.y = boss.y;
     const w = (["armR", "armL"] as const).find(
@@ -198,7 +205,7 @@ describe("塩の峠は素通りできない", () => {
     expect(reachExit(b, shell)).toBe(true);
   });
 
-  test("6つの方針の通しで、角を折って越える回と門を崩して越える回の両方がある", () => {
+  test("全ての方針の通しで、角を折って越える回と門を崩して越える回の両方がある", () => {
     setRecordEvents(false);
     let horn = 0;
     let breach = 0;
@@ -216,6 +223,55 @@ describe("塩の峠は素通りできない", () => {
       }
     expect(horn).toBeGreaterThan(0);
     expect(breach).toBeGreaterThan(0);
+  });
+
+  test("角は、白蛇が鳴らした次の番だけ撃てる", () => {
+    const b = battleOf(m, 2);
+    const boss = b.units.find((u) => u.ai === "boss")!;
+    expect(targetableSlots(b, boss)).not.toContain("back");
+    expect(nextRing(b, boss)).toBe(2);
+    apply(b, { t: "endTurn" });
+    expect(targetableSlots(b, boss)).not.toContain("back");
+    apply(b, { t: "endTurn" });
+    expect(b.turn).toBe(3);
+    expect(targetableSlots(b, boss)).toContain("back");
+    apply(b, { t: "endTurn" });
+    expect(targetableSlots(b, boss)).not.toContain("back");
+  });
+
+  test("角を折るまで白蛇の殻には傷が1しか通らず、折ると狂って傷が通る", () => {
+    const b = battleOf(m, 3);
+    const boss = b.units.find((u) => u.ai === "boss")!;
+    const shell = b.units.find((u) => u.side === "ally" && !u.foot)!;
+    const rifle = weaponAt(shell, "armR")!;
+    expect(hitDamage(b, shell, rifle, boss, "core")).toBe(1);
+    expect(stride(b, boss)).toBe(moveRange(b, boss));
+    boss.raised = b.turn;
+    boss.parts.back!.hp = 1;
+    shell.x = boss.x + 3;
+    shell.y = boss.y;
+    for (let i = 0; i < 20 && boss.parts.back!.hp > 0; i++) {
+      shell.ap = 2;
+      apply(b, { t: "attack", unit: shell.id, weapon: "armR", target: boss.id, slot: "back" });
+    }
+    expect(boss.frenzy).toBe(true);
+    expect(hitDamage(b, shell, rifle, boss, "core")).toBe(rifle.dmg);
+    expect(stride(b, boss)).toBe(moveRange(b, boss) + FRENZY_STRIDE);
+    boss.parts.legs!.hp = 0;
+    expect(stride(b, boss)).toBe(moveRange(b, boss));
+  });
+
+  test("エダの手紙を読み上げると、角は一度しか鳴らない", () => {
+    const c = newCampaign(5, "normal", 2);
+    c.flags.eda_hesitates = true;
+    c.stage = { t: "deploy", mission: "pass", after: null };
+    const b = startBattle(
+      c,
+      "pass",
+      c.frames.map((f) => f.id),
+    );
+    for (let t = 0; t < 14 && b.phase !== "ended"; t++) apply(b, { t: "endTurn" });
+    expect(b.log.filter((l) => l.text.startsWith("白蛇が角を鳴らし")).length).toBe(1);
   });
 
   test("角を鳴らした番、白蛇は撃たない", () => {
@@ -454,4 +510,98 @@ describe("自動方針は台詞を変えても選ぶ手を見失わない", () =
       }
     expect(checked).toBeGreaterThan(0);
   });
+});
+
+describe("選んだことは戦場で約束どおりに効く", () => {
+  const run = (c: Campaign, mid: string, turns = 9) => {
+    c.stage = { t: "deploy", mission: mid, after: null };
+    const b = startBattle(
+      c,
+      mid,
+      c.frames.map((f) => f.id),
+    );
+    const seen = new Set(b.units.filter((u) => u.side === "enemy").map((u) => u.id));
+    const spawned: string[] = [];
+    for (let t = 0; t < turns && b.phase !== "ended"; t++) {
+      for (const u of b.units)
+        if (u.side === "ally" && u.state === "active") {
+          u.x = 0;
+          for (const p of Object.values(u.parts)) if (p) p.hp = Math.max(p.hp, 1) + 20;
+        }
+      apply(b, { t: "endTurn" });
+      for (const u of b.units)
+        if (u.side === "enemy" && !seen.has(u.id)) {
+          seen.add(u.id);
+          spawned.push(u.frameId!);
+        }
+    }
+    return { b, spawned };
+  };
+  const camp = (flags: Record<string, boolean> = {}, relics: string[] = [], day = 5) => {
+    const c = newCampaign(11, "normal", 1);
+    Object.assign(c.flags, flags);
+    c.relics.push(...relics);
+    c.day = day;
+    c.tide = -50;
+    return c;
+  };
+  const kinds = (b: Battle) => b.units.filter((u) => u.side === "enemy").map((u) => u.frameId);
+
+  test("隧道の東口を崩すと、獣の増援は来ず、潮が一番早く動く", () => {
+    const open = run(camp({ tunnel_sealed: false }), "tunnel");
+    const sealed = run(camp({ tunnel_sealed: true }), "tunnel");
+    expect(open.spawned).toContain("beast");
+    expect(sealed.spawned).not.toContain("beast");
+    expect(sealed.b.tide.delay).toBe(open.b.tide.delay - 1);
+  });
+
+  test("沼の葦原を回ると大きな獣を一頭やり過ごし、潮が一番早く来る", () => {
+    const flat = run(camp({ marsh_reeds: false }), "marsh", 1);
+    const reeds = run(camp({ marsh_reeds: true }), "marsh", 1);
+    expect(kinds(flat.b).filter((k) => k === "beast").length - kinds(reeds.b).filter((k) => k === "beast").length).toBe(1);
+    expect(reeds.b.tide.delay).toBe(flat.b.tide.delay - 1);
+  });
+
+  test("堰の水門を閉じると潮が二番遅れ、流されるのは上流の糧の樽だけ", () => {
+    const open = run(camp({ weir_shut: false }), "weir", 1);
+    const shut = run(camp({ weir_shut: true }), "weir", 1);
+    expect(shut.b.tide.delay).toBe(open.b.tide.delay + 2);
+    const labels = (b: Battle) => b.pickups.map((p) => p.label);
+    expect(labels(open.b).filter((l) => !labels(shut.b).includes(l))).toEqual(["流れ着いた糧の樽"]);
+  });
+
+  test("窪地で心臓を積んだままだと、潮守が一機増える", () => {
+    const light = run(camp(), "hollow", 1);
+    const heavy = run(camp({}, ["heart"]), "hollow", 1);
+    expect(kinds(heavy.b).filter((k) => k === "keeper").length - kinds(light.b).filter((k) => k === "keeper").length).toBe(1);
+  });
+
+  for (const day of [12, 15])
+    test(`峠の道を聞くか斥候を出すと、潮守が1体減る（${day}日目に着く）`, () => {
+      const count = (r: { b: Battle }) => kinds(r.b).filter((k) => k === "keeper").length;
+      const base = run(camp({}, [], day), "pass", 7);
+      const scouted = run(camp({ pass_scouted: true }, [], day), "pass", 7);
+      expect(count(base) - count(scouted)).toBe(1);
+    });
+
+  test("峠の見取り図があると、西の口の岩陰の潮守がいない", () => {
+    const base = run(camp(), "pass", 1);
+    const chart = run(camp({}, ["chart"]), "pass", 1);
+    expect(kinds(base.b).filter((k) => k === "keeper").length - kinds(chart.b).filter((k) => k === "keeper").length).toBe(1);
+  });
+
+  test("二周目の角と門は、終幕で知らせた耐久になる", () => {
+    const horn = run(camp({ echo_horn: true }), "pass", 1);
+    const gate = run(camp({ echo_gate: true }), "pass", 1);
+    expect(horn.b.units.find((u) => u.ai === "boss")!.parts.back!.hp).toBe(part("back_horn_mended").armor);
+    expect(gate.b.pillarHp[gate.b.gate![0]!]).toBe(ECHO_GATE_HP);
+  });
+
+  for (const m of Object.values(MISSIONS))
+    test(`${m.name}：増援は選んだ後の戦場の一覧から出る`, () => {
+      const c = camp({ tunnel_sealed: true, marsh_reeds: true, weir_shut: true, pass_scouted: true }, ["heart", "chart"]);
+      const r = run(c, m.id, 12);
+      const listed = new Set(fieldMission(c, m.id).reinforcements?.map((x) => x.type) ?? []);
+      for (const k of r.spawned) expect(listed.has(k)).toBe(true);
+    });
 });

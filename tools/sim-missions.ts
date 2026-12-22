@@ -1,12 +1,12 @@
-import { runAllyTurn, planEnemy, ALLY_POLICIES } from "../src/core/ai.ts";
-import { createBattle, setEnemyPlanner, setMissionLookup, type AllyInput } from "../src/core/battle.ts";
+import { runAllyTurn, planEnemy, chooseLoot, ALLY_POLICIES } from "../src/core/ai.ts";
+import { createBattle, setEnemyPlanner, setLootPicker, type AllyInput } from "../src/core/battle.ts";
 import { part } from "../src/data/parts.ts";
-import { MISSIONS, mission } from "../src/data/missions.ts";
+import { MISSIONS } from "../src/data/missions.ts";
 import { PILOTS, START_FRAMES } from "../src/data/roster.ts";
 import type { Pilot, Slot } from "../src/core/types.ts";
 
 setEnemyPlanner(planEnemy);
-setMissionLookup(mission);
+setLootPicker(chooseLoot);
 
 const extra = [
   { id: "f3", name: "クグイ", parts: { core: "core_old", legs: "legs_raider", armR: "arm_rifle", armL: "arm_hook" } },
@@ -27,7 +27,8 @@ function allies(n: number): AllyInput[] {
 }
 const pilots: Record<string, Pilot> = structuredClone(PILOTS);
 const N = Number(process.argv[2] ?? 60);
-for (const m of Object.values(MISSIONS)) {
+const only = process.argv[3]?.split(",");
+for (const m of Object.values(MISSIONS).filter((x) => !only || only.includes(x.id))) {
   const row: string[] = [];
   for (const p of ALLY_POLICIES) {
     let esc = 0,

@@ -713,9 +713,11 @@ input[type="range"] {
 }
 
 .choice {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr;
   align-items: baseline;
-  gap: 14px;
+  column-gap: 14px;
+  row-gap: 2px;
   padding: 10px 24px;
   text-align: left;
   font-family: var(--mincho);
@@ -742,6 +744,19 @@ input[type="range"] {
 
 .choice small {
   font-size: 12px;
+}
+
+.choice .fx {
+  grid-column: 2;
+  font-family: var(--gothic);
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  color: var(--ink2);
+  font-variant-numeric: tabular-nums;
+}
+
+.choice.focus .fx {
+  color: var(--ochre);
 }
 
 /* battle */

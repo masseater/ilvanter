@@ -2,7 +2,7 @@ import { CAMPAIGN_POLICIES, autoplay } from "../src/core/autoplay.ts";
 import { setRecordEvents } from "../src/core/battle.ts";
 import { echoOf, newCampaign, type Campaign } from "../src/core/campaign.ts";
 import "../src/core/flow.ts";
-import { applyEffect, sceneOps, test, type Effect, type Op } from "../src/core/story.ts";
+import { applyEffect, fill, sceneOps, test, type Effect, type Op } from "../src/core/story.ts";
 import { EVENTS } from "../src/data/events.ts";
 import { PILOTS } from "../src/data/roster.ts";
 import { node } from "../src/data/route.ts";
@@ -99,6 +99,15 @@ function checkSay(
   for (const cl of CLAIMS) if (cl.re.test(t) && !cl.ok(c, ctx)) out.push({ rule: cl.why, scene, pc, text: t, state: st });
 }
 
+function filled(scene: string, pc: number, t: string, c: Campaign, ops: Op[], out: Problem[]): string {
+  try {
+    return fill(c, t, { ops, pc });
+  } catch (e) {
+    out.push({ rule: "数字の差し込みが解けない", scene, pc, text: `${t}（${(e as Error).message}）`, state: summary(c) });
+    return t;
+  }
+}
+
 function walk(scene: string, c0: Campaign, pc0: number, out: Problem[]) {
   const ops: Op[] = sceneOps(scene);
   const stack: { c: Campaign; pc: number; prev: { s: string; t: string } | null; ctx: Ctx }[] = [
@@ -115,16 +124,17 @@ function walk(scene: string, c0: Campaign, pc0: number, out: Problem[]) {
       const op = ops[pc];
       if (!op || op.op === "battle" || op.op === "end") break;
       if (op.op === "say") {
-        if (c.pilots[op.s] && !c.pilots[op.s]!.alive) prev = { s: op.s, t: op.t };
+        const t = filled(scene, pc, op.t, c, ops, out);
+        if (c.pilots[op.s] && !c.pilots[op.s]!.alive) prev = { s: op.s, t };
         else {
-          checkSay(scene, pc, op.s, op.t, c, ctx, prev, out);
+          checkSay(scene, pc, op.s, t, c, ctx, prev, out);
           prev = null;
         }
         pc++;
       } else if (op.op === "choice") {
         for (const o of op.options) {
           if (o.if && !test(c, o.if)) continue;
-          checkSay(scene, pc, "choice", o.label, c, { ...ctx, label: true }, null, out);
+          checkSay(scene, pc, "choice", filled(scene, pc, o.label, c, ops, out), c, { ...ctx, label: true }, null, out);
           stack.push({ c: structuredClone(c), pc: o.to, prev: null, ctx: { ...ctx } });
         }
         break;

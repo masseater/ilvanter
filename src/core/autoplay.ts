@@ -125,6 +125,18 @@ export const CAMPAIGN_POLICIES: CampaignPolicy[] = [
     sorties: 1,
     forage: 2,
   },
+  {
+    name: "角狙い",
+    battle: "horn",
+    lane: "mixed",
+    refugees: 1,
+    mio: true,
+    heart: "drop",
+    restAtSpring: false,
+    lighten: true,
+    sorties: 1,
+    forage: 2,
+  },
 ];
 
 export function chooseIndex(
@@ -153,11 +165,11 @@ export function chooseIndex(
     return p.forage >= 2 && daysUntilCaught(c) >= 2.5 ? pick("縄で") : pick("見送");
   if (id === "marsh") return p.battle === "cautious" || p.battle === "evasive" ? pick("葦原") : pick("浅瀬");
   if (id === "weir") return p.battle === "cautious" || p.battle === "dismantle" ? pick("閉じる") : pick("開けた");
-  if (id === "tunnel") return p.battle === "cautious" || p.battle === "tactician" ? pick("崩して") : pick("崩さず");
+  if (id === "tunnel") return p.battle === "cautious" || p.battle === "tactician" || p.battle === "horn" ? pick("崩して") : pick("崩さず");
   if (id === "spring") return p.restAtSpring ? pick("休む") : pick("発つ");
   if (id === "pass") return pick("読み上げる");
   if (id === "ashinn" && labels.some((l) => l.label.includes("糧に換える")))
-    return p.lighten ? pick("予備の部位", "資材10", "何も") : pick("何も");
+    return p.lighten ? pick("予備の部位", "資材を", "何も") : pick("何も");
   if (id === "ashinn") return p.heart === "keep" ? pick("殻ごと") : pick("クヌギだけ");
   if (id === "lighthouse") return p.lighten ? pick("オト") : pick("測潮器", "オト");
   if (id === "procession") return p.heart === "keep" ? pick("三人") : pick("地図");
@@ -165,7 +177,11 @@ export function chooseIndex(
   if (id === "temple") return p.heart === "keep" ? pick("種の箱") : p.battle === "cautious" ? pick("休む") : pick("断って");
   if (id === "saltpan") return p.battle === "cautious" ? pick("塩湯") : p.lighten ? pick("道を聞く", "塩漬け") : pick("塩漬け", "道を聞く");
   if (id === "eve" && labels.some((l) => l.label.includes("斥候") || l.label.includes("夜通し")))
-    return p.battle === "cautious" ? pick("休ませる") : p.battle === "tactician" ? pick("斥候", "夜通し") : pick("夜通し");
+    return p.battle === "cautious"
+      ? pick("休ませる")
+      : p.battle === "tactician" || p.battle === "horn"
+        ? pick("斥候", "夜通し")
+        : pick("夜通し");
   if (id === "eve") return p.heart === "keep" ? pick("積んだまま") : pick("置いていく", "寝かせて", "積んだまま");
   if (id === "ev_shift") return p.lighten ? pick("落とす") : pick("積み直す", "落とす");
   if (id === "ev_bell") return p.lighten ? pick("ばらして") : pick("積んだまま");

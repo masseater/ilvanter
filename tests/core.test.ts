@@ -83,7 +83,7 @@ describe("記録と再開", () => {
 });
 
 describe("進行不能にならない", () => {
-  test("6つの方針 × 30の種で、どれも行き詰まらず終わる", () => {
+  test("全ての方針 × 30の種で、どれも行き詰まらず終わる", () => {
     const stuck: string[] = [];
     for (const p of CAMPAIGN_POLICIES)
       for (let s = 0; s < 30; s++) {

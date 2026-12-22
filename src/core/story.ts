@@ -1,8 +1,14 @@
 import { PILOTS } from "../data/roster.ts";
 import { node } from "../data/route.ts";
 import { part } from "../data/parts.ts";
+import { mission } from "../data/missions.ts";
+import { GATE_HP, RELIC_NAME } from "./battle.ts";
 import {
+  RELIC_WEIGHT,
+  TERMS,
   addPart,
+  consumption,
+  fmtDays,
   daysUntilCaught,
   tidePerDay,
   dismantle,
@@ -144,7 +150,7 @@ export function test(c: Campaign, cond: Cond): boolean {
 export function applyEffect(c: Campaign, e: Effect): string[] {
   const notes: string[] = [];
   if (e.set) Object.assign(c.flags, e.set);
-  if (e.rescue) rescue(c, e.rescue);
+  if (e.rescue) rescue(c, fill(c, e.rescue, { ops: [], pc: 0, effect: e }));
   if (e.give) {
     for (const [k, v] of Object.entries(e.give) as [keyof typeof c.res, number][]) c.res[k] = Math.max(0, c.res[k] + v);
   }
@@ -207,7 +213,7 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
     c.res.provisions += spares.length * e.sellSpares;
     if (spares.length) notes.push(`予備の部位${spares.length}つを糧${spares.length * e.sellSpares}に換えた`);
   }
-  if (e.journal) c.journal.push({ day: c.day, text: e.journal });
+  if (e.journal) c.journal.push({ day: c.day, text: fill(c, e.journal, { ops: [], pc: 0, effect: e }) });
   return notes;
 }
 
@@ -231,9 +237,171 @@ export function sceneBg(id: string) {
   return sceneLookup(id).bg;
 }
 
+const DIGITS = "〇一二三四五六七八九";
+export function kanji(n: number): string {
+  if (!Number.isInteger(n) || n < 0 || n >= 100) return String(n);
+  if (n < 10) return DIGITS[n]!;
+  const t = Math.floor(n / 10);
+  const o = n % 10;
+  return `${t > 1 ? DIGITS[t] : ""}十${o ? DIGITS[o] : ""}`;
+}
+
+type GiveKey = "provisions" | "scrap" | "people";
+
+function amount(c: Campaign, e: Effect, key: string): number | string | undefined {
+  if (key === "provisions" || key === "scrap" || key === "people") return e.give?.[key] === undefined ? undefined : Math.abs(e.give[key]!);
+  if (key === "xp") return e.xp?.n;
+  if (key === "tide") return e.tide === undefined ? undefined : fmtDays(e.tide / tidePerDay(c));
+  const v = (e as Record<string, unknown>)[key];
+  return typeof v === "number" ? v : undefined;
+}
+
+function effectAt(c: Campaign, ops: Op[], from: number, key: string, dir: 1 | -1): number | string {
+  for (let i = from; i >= 0 && i < ops.length; i += dir) {
+    const op = ops[i]!;
+    if (op.op !== "do") continue;
+    const v = amount(c, op.effect, key);
+    if (v !== undefined) return v;
+  }
+  throw new Error(`no ${key} ${dir > 0 ? "after" : "before"} ${from}`);
+}
+
+function choiceAt(ops: Op[], pc: number): number {
+  for (let i = pc; i < ops.length; i++) if (ops[i]!.op === "choice") return i;
+  throw new Error(`no choice after ${pc}`);
+}
+
+export type Where = { ops: Op[]; pc: number; effect?: Effect };
+
+function token(c: Campaign, key: string, arg: string, at?: Where): number | string {
+  switch (key) {
+    case "people":
+      return c.res.people;
+    case "do":
+    case "done": {
+      const local = at?.effect && amount(c, at.effect, arg);
+      if (local !== undefined) return local;
+      if (!at) throw new Error(`{${key}:${arg}} needs a place`);
+      return effectAt(c, at.ops, key === "do" ? at.pc + 1 : at.pc - 1, arg, key === "do" ? 1 : -1);
+    }
+    case "gave": {
+      const [scene, k] = arg.split(".");
+      return effectAt(c, sceneOps(scene!), 0, k!, 1);
+    }
+    case "eat": {
+      if (!at) throw new Error("{eat} needs a place");
+      const after = dryRun(c, at.ops, choiceAt(at.ops, at.pc), Number(arg));
+      return consumption(after);
+    }
+    case "relic":
+      if (RELIC_WEIGHT[arg] === undefined) throw new Error(`relic ${arg}`);
+      return RELIC_WEIGHT[arg]!;
+    case "sight":
+      return part(arg).tideSight ?? 0;
+    case "route":
+      return node(arg).days ?? 1;
+    case "term":
+      if (!(arg in TERMS)) throw new Error(`term ${arg}`);
+      return TERMS[arg as keyof typeof TERMS];
+    case "days":
+      return fmtDays(Number(arg) / tidePerDay(c));
+    case "shots": {
+      const w = part(arg).weapon;
+      if (!w) throw new Error(`weapon ${arg}`);
+      return Math.ceil(GATE_HP / w.dmg);
+    }
+    case "foes": {
+      const [m, type] = arg.split(".");
+      return mission(m!).enemies.filter((e) => e.type === type).length;
+    }
+  }
+  throw new Error(`unknown token {${key}}`);
+}
+
+export function fill(c: Campaign, text: string, at?: Where): string {
+  return text.replace(/\{(#?)([a-z]+)(?::([\w.]+))?\}/g, (_m, digits: string, key: string, arg = "") => {
+    const v = token(c, key, arg, at);
+    return typeof v === "number" && !digits ? kanji(v) : String(v);
+  });
+}
+
+function branchEnd(ops: Op[], at: number): number {
+  const op = ops[at];
+  if (op?.op !== "choice") throw new Error(`not a choice at ${at}`);
+  const next = op.options[1]!.to - 1;
+  return (ops[next] as { to: number }).to;
+}
+
+function dryRun(c0: Campaign, ops: Op[], at: number, index: number): Campaign {
+  const op = ops[at];
+  if (op?.op !== "choice") throw new Error(`not a choice at ${at}`);
+  const c = structuredClone(c0);
+  const end = branchEnd(ops, at);
+  let pc = op.options[index]!.to;
+  for (let guard = 0; guard < 500 && pc !== end; guard++) {
+    const o = ops[pc];
+    if (!o || o.op === "choice" || o.op === "battle" || o.op === "end") break;
+    if (o.op === "jumpUnless") pc = test(c, o.cond) ? pc + 1 : o.to;
+    else if (o.op === "jump") pc = o.to;
+    else {
+      if (o.op === "do") applyEffect(c, o.effect);
+      pc++;
+    }
+  }
+  return c;
+}
+
+const sign = (n: number) => (n > 0 ? `＋${n}` : `−${-n}`);
+
+function armor(c: Campaign, uids: Set<string>): number {
+  return c.parts.filter((p) => uids.has(p.uid)).reduce((a, p) => a + p.hp, 0);
+}
+
+export function outcome(a: Campaign, b: Campaign): string[] {
+  const out: string[] = [];
+  if (b.day > a.day) out.push(`${b.day - a.day}日が過ぎる`);
+  const names: Record<GiveKey, string> = { people: "人", provisions: "糧", scrap: "資材" };
+  for (const k of ["people", "provisions", "scrap"] as GiveKey[])
+    if (b.res[k] !== a.res[k]) out.push(`${names[k]}${sign(b.res[k] - a.res[k])}`);
+  if (consumption(b) !== consumption(a)) out.push(`糧の減り 一日${consumption(a)}→${consumption(b)}`);
+  for (const id of Object.keys(b.pilots)) if (!a.pilots[id]) out.push(`${b.pilots[id]!.name}が加わる`);
+  if (b.frames.length !== a.frames.length) out.push(`殻${sign(b.frames.length - a.frames.length)}`);
+  for (const [id, p] of Object.entries(b.pilots)) {
+    const was = a.pilots[id];
+    if (was && p.xp !== was.xp) out.push(`${p.name}の経験${sign(p.xp - was.xp)}`);
+  }
+  const healed = Object.entries(a.pilots).filter(([id, p]) => p.alive && p.injury > 0 && (b.pilots[id]?.injury ?? 0) === 0).length;
+  if (healed) out.push(`負傷${healed}人が治る`);
+  const crew = Number(b.flags.crew ?? 0) - Number(a.flags.crew ?? 0);
+  if (crew) out.push(`毎晩の整備${sign(crew)}`);
+  const mountedA = mountedUids(a);
+  const mountedB = mountedUids(b);
+  const shell = armor(b, mountedB) - armor(a, mountedA);
+  if (shell && b.frames.length === a.frames.length) out.push(`殻の装甲${sign(shell)}`);
+  const spareA = spareParts(a);
+  const spareB = spareParts(b);
+  if (spareB.length !== spareA.length) out.push(`予備の部位${sign(spareB.length - spareA.length)}`);
+  else {
+    const worn = spareB.reduce((s, p) => s + p.hp, 0) - spareA.reduce((s, p) => s + p.hp, 0);
+    if (worn) out.push(`予備の装甲${sign(worn)}`);
+  }
+  for (const r of b.relics) if (!a.relics.includes(r)) out.push(`${RELIC_NAME[r] ?? r}を得る`);
+  for (const r of a.relics) if (!b.relics.includes(r)) out.push(`${RELIC_NAME[r] ?? r}を手放す`);
+  if (holdWeight(b) !== holdWeight(a)) out.push(`積荷${sign(holdWeight(b) - holdWeight(a))}`);
+  if (holdCapacity(b) !== holdCapacity(a)) out.push(`積める量${sign(holdCapacity(b) - holdCapacity(a))}`);
+  const ma = daysUntilCaught(a);
+  const mb = daysUntilCaught(b);
+  if (fmtDays(ma) !== fmtDays(mb)) out.push(`潮まで ${fmtDays(ma)}→${fmtDays(mb)}日`);
+  return out;
+}
+
+export function preview(c: Campaign, ops: Op[], at: number, index: number): string[] {
+  return outcome(c, dryRun(c, ops, at, index));
+}
+
 export type Shown =
   | { kind: "say"; s: string; t: string }
-  | { kind: "choice"; options: { label: string; index: number; enabled: boolean }[] }
+  | { kind: "choice"; options: { label: string; index: number; enabled: boolean; fx: string[] }[] }
   | { kind: "battle"; mission: string }
   | { kind: "end"; to: "hub" | "route" | "demoEnd" };
 
@@ -250,9 +418,17 @@ export function advance(c: Campaign): Shown {
           st.pc++;
           break;
         }
-        return { kind: "say", s: op.s, t: op.t };
+        return { kind: "say", s: op.s, t: fill(c, op.t, { ops, pc: st.pc }) };
       case "choice":
-        return { kind: "choice", options: op.options.map((o, i) => ({ label: o.label, index: i, enabled: !o.if || test(c, o.if) })) };
+        return {
+          kind: "choice",
+          options: op.options.map((o, i) => ({
+            label: fill(c, o.label, { ops, pc: st.pc }),
+            index: i,
+            enabled: !o.if || test(c, o.if),
+            fx: preview(c, ops, st.pc, i),
+          })),
+        };
       case "jumpUnless":
         st.pc = test(c, op.cond) ? st.pc + 1 : op.to;
         break;

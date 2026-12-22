@@ -59,7 +59,7 @@ export const ROUTE: RouteNode[] = [
     next: ["wreck", "temple"],
     scene: "elm",
     settlement: true,
-    sortie: { mission: "mine", label: "廃坑の底を漁る", hint: "野盗が居座っている。資材と銛の腕。" },
+    sortie: { mission: "mine", label: "廃坑の底を漁る", hint: "野盗が三本の坑道に散り、奥の台に狙撃手。資材と銛の腕。" },
   },
   {
     id: "marsh",
@@ -130,7 +130,7 @@ export const ROUTE: RouteNode[] = [
     hint: "潮の動きを測ってきた老人がいる。",
     next: ["night"],
     scene: "lighthouse",
-    sortie: { mission: "mine", label: "灯台下の廃坑を漁る", hint: "野盗が居座っている。資材と銛の腕。" },
+    sortie: { mission: "mine", label: "灯台下の廃坑を漁る", hint: "野盗が三本の坑道に散り、奥の台に狙撃手。資材と銛の腕。" },
   },
   {
     id: "night",

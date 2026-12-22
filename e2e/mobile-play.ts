@@ -62,6 +62,7 @@ const stats = {
   passThrough: 0,
   steps: 0,
   walkOnCargo: 0,
+  doomConfirms: 0,
   missions: [] as string[],
 };
 
@@ -162,8 +163,7 @@ async function battleLoop() {
     const before = JSON.stringify((await battle())?.units.map((u) => [u.id, u.x, u.y, u.ap, u.state]));
     if (cmd.t === "endTurn") {
       await act("番を終える");
-      const confirm = page.locator(".bt-dialog.confirm-end button.primary");
-      if (await confirm.count()) await confirm.first()[T]();
+      await confirmEnd();
       await wait(400);
       await idle();
       continue;
@@ -281,12 +281,22 @@ async function battleLoop() {
       const dlg = page.locator(".bt-dialog.open button", { hasText: /やめる|戻る/ });
       if (await dlg.count()) await dlg.first()[T]();
       await act("番を終える");
-      const confirm = page.locator(".bt-dialog.confirm-end button.primary");
-      if (await confirm.count()) await confirm.first()[T]();
+      await confirmEnd();
       await wait(300);
       await idle();
     }
   }
+}
+
+async function confirmEnd() {
+  const doom = page.locator(".bt-dialog.confirm-doom button", { hasText: "それでも終える" });
+  if ((await doom.count()) && (await doom.first().isVisible())) {
+    stats.doomConfirms++;
+    await doom.first()[T]();
+    return;
+  }
+  const confirm = page.locator(".bt-dialog.confirm-end button.primary");
+  if ((await confirm.count()) && (await confirm.first().isVisible())) await confirm.first()[T]();
 }
 
 await page.goto(`${url}?seed=${seed}`);

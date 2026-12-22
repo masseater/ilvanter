@@ -1,8 +1,7 @@
 import { node } from "../data/route.ts";
 import { scene } from "../data/scenes.ts";
-import { mission } from "../data/missions.ts";
-import { planEnemy } from "./ai.ts";
-import { setEnemyPlanner, setMissionLookup } from "./battle.ts";
+import { planEnemy, chooseLoot } from "./ai.ts";
+import { setEnemyPlanner, setLootPicker } from "./battle.ts";
 import {
   canTravel,
   caught,
@@ -21,7 +20,7 @@ import { EVENTS } from "../data/events.ts";
 import type { SaveSlot } from "./save.ts";
 
 setEnemyPlanner(planEnemy);
-setMissionLookup(mission);
+setLootPicker(chooseLoot);
 const EVENT_BY_ID = new Map<string, Scene>(EVENTS.map((e) => [e.id, e]));
 setScenes((id) => EVENT_BY_ID.get(id) ?? scene(id));
 

@@ -133,6 +133,21 @@ export const RAM: WeaponDef = { name: "体当たり", dmg: 2, min: 1, max: 1, ac
 
 const walksInTide = (u: Unit) => u.ai === "keeper" || u.ai === "boss";
 
+const RAIDERS = new Set(["raider", "guard", "chief", "porter", "sniper"]);
+export const isRaider = (u: Unit) => u.side === "enemy" && RAIDERS.has(u.ai ?? "");
+
+export const CHIEF_RANGE = 3;
+export const CHIEF_AIM = 10;
+
+export function chiefNear(b: Battle, a: Unit): Unit | undefined {
+  if (!isRaider(a) || a.ai === "chief" || a.routed) return undefined;
+  return b.units.find((c) => c.ai === "chief" && c.state === "active" && !c.routed && cheb(c.x, c.y, a.x, a.y) <= CHIEF_RANGE);
+}
+
+export function hornHidden(b: Battle, t: Unit, slot: Slot): boolean {
+  return t.ai === "boss" && slot === "back" && !t.frenzy && t.raised !== b.turn;
+}
+
 export function unitAt(b: Battle, x: number, y: number): Unit | undefined {
   return b.units.find((u) => u.state === "active" && u.x === x && u.y === y);
 }
@@ -239,6 +254,7 @@ export function hitInfo(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slo
     if (aim) parts.push({ label: "練度", value: aim });
     const bonus = enemyAimBonus(b);
     if (bonus) parts.push({ label: "難度", value: bonus });
+    if (chiefNear(b, a)) parts.push({ label: "頭の声", value: CHIEF_AIM });
   }
   if (d > w.falloffFrom && w.falloff) parts.push({ label: "距離", value: -w.falloff * (d - w.falloffFrom) });
   if (!w.melee) {
@@ -292,8 +308,8 @@ export function pullRows(b: Battle): number[] {
   return rows;
 }
 
-export function targetableSlots(t: Unit): Slot[] {
-  return SLOTS.filter((s) => intact(t, s));
+export function targetableSlots(b: Battle, t: Unit): Slot[] {
+  return SLOTS.filter((s) => intact(t, s) && !hornHidden(b, t, s));
 }
 
 function log(b: Battle, text: string, tone?: "hit" | "miss" | "warn" | "info" | "stone") {
@@ -379,6 +395,16 @@ export function gateMendTurn(b: Battle): number | null {
   return Math.max(b.turn, Math.max(0, b.tide.lastWall) + 4, first);
 }
 
+export const RING_EVERY = 3;
+
+export function nextRing(b: Battle, u: Unit): number | null {
+  if (u.ai !== "boss" || u.state !== "active" || u.frenzy || !intact(u, "back") || !part(u.parts.back!.def).tideCall) return null;
+  if (b.ringLimit !== undefined && (u.rings ?? 0) >= b.ringLimit) return null;
+  const call = Math.max(b.turn, b.tide.lastCall + RING_EVERY);
+  const mend = gateMendTurn(b);
+  return mend === null ? call : Math.min(call, mend);
+}
+
 export function gateClosed(b: Battle): boolean {
   return (b.gate ?? []).some((i) => b.terrain[i] === "gate");
 }
@@ -441,10 +467,10 @@ function salvageOf(u: Unit): Cargo[] {
   return out;
 }
 
-function addPickup(b: Battle, x: number, y: number, label: string, items: Cargo[]) {
+function addPickup(b: Battle, x: number, y: number, label: string, items: Cargo[], key?: string) {
   if (!items.length) return;
   b.seq++;
-  b.pickups.push({ id: `p${b.seq}`, x, y, label, items });
+  b.pickups.push({ id: `p${b.seq}`, x, y, label, items, ...(key ? { key } : {}) });
 }
 
 export function downUnit(b: Battle, u: Unit) {
@@ -545,8 +571,15 @@ function damage(b: Battle, t: Unit, slot: Slot, dmg: number): { destroyed: Slot[
     if (core.hp === 0) destroyed.push("core");
   }
   const downed = (t.parts.core?.hp ?? 0) <= 0;
-  if ((destroyed.includes("back") || downed) && t.parts.back && part(t.parts.back.def).tideCall) openGate(b, downed);
+  const horn = !!t.parts.back && !!part(t.parts.back.def).tideCall;
+  if ((destroyed.includes("back") || downed) && horn) openGate(b, downed);
+  if (horn && destroyed.includes("back") && !downed && !t.frenzy) {
+    t.frenzy = true;
+    t.raised = undefined;
+    log(b, "角を折られた白蛇が狂った。歩みが伸び、荷を積んだ殻へ這い寄る。脚を折れば鈍る。", "warn");
+  }
   if (downed) downUnit(b, t);
+  if (downed && t.ai === "chief") rout(b);
   return { destroyed, downed, redirected };
 }
 
@@ -554,10 +587,33 @@ export function shotDamage(b: Battle, a: Unit, w: WeaponDef): number {
   return w.dmg + (a.side === "enemy" && b.difficulty === "hard" ? 1 : 0);
 }
 
+export const SALT_DMG = 1;
+
+export function saltArmored(t: Unit, slot: Slot): boolean {
+  return t.ai === "boss" && !t.frenzy && slot !== "back" && intact(t, "back") && !!part(t.parts.back!.def).tideCall;
+}
+
+export function hitDamage(b: Battle, a: Unit, w: WeaponDef, t: Unit, slot: Slot): number {
+  const d = shotDamage(b, a, w);
+  return saltArmored(t, slot) ? Math.min(d, SALT_DMG) : d;
+}
+
+export function rout(b: Battle) {
+  const fled: string[] = [];
+  for (const u of b.units)
+    if (u.state === "active" && isRaider(u) && u.ai !== "chief" && !u.routed) {
+      u.routed = true;
+      u.aim = undefined;
+      u.overwatch = false;
+      fled.push(u.name);
+    }
+  log(b, fled.length ? `頭が倒れた。${fled.join("、")}は散り、戦場の端へ逃げていく。` : "頭が倒れた。", "hit");
+}
+
 export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, reaction = false) {
   const w = weaponAt(a, weaponSlot);
   if (!w) return;
-  const dmg = shotDamage(b, a, w);
+  const dmg = hitDamage(b, a, w, t, slot);
   if (w.heavy) a.fired = b.turn;
   const info = hitInfo(b, a, weaponSlot, t, slot);
   const chance = reaction ? Math.max(5, info.chance - 10) : info.chance;
@@ -599,7 +655,9 @@ export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, 
     downed: r.downed,
     melee: !!w.melee,
   });
-  const where = r.redirected ? `${SLOT_NAME[slot]}を狙ったが盾が受けた` : `${SLOT_NAME[slot]}に${dmg}`;
+  const where = r.redirected
+    ? `${SLOT_NAME[slot]}を狙ったが盾が受けた`
+    : `${SLOT_NAME[slot]}に${dmg}${saltArmored(t, slot) && dmg < shotDamage(b, a, w) ? "（塩の殻が受けた）" : ""}`;
   log(
     b,
     `${a.name}の${w.name}が${t.name}の${where}。${r.destroyed.length ? r.destroyed.map((s) => SLOT_NAME[s]).join("と") + "が壊れた。" : ""}`,
@@ -673,6 +731,7 @@ export function apply(b: Battle, c: Command): string | null {
       const t = b.units.find((x) => x.id === c.target);
       if (!t || !canAttack(b, u, c.weapon, t)) return "撃てない";
       if (!intact(t, c.slot)) return "その部位はもう無い";
+      if (hornHidden(b, t, c.slot)) return "角は胴の陰にある";
       fire(b, u, c.weapon, t, c.slot);
       u.ap = 0;
       return null;
@@ -951,24 +1010,30 @@ export function endAllyPhase(b: Battle) {
   emit(b, { t: "phase", phase: "ally" });
 }
 
-let missionLookup: (id: string) => MissionDef = () => {
-  throw new Error("missions not set");
-};
-export function setMissionLookup(f: (id: string) => MissionDef) {
-  missionLookup = f;
+export type Incoming = { turn: number; x: number; y: number; type: string };
+
+export function arrivalSpot(b: Battle, r: Incoming, front = tideForecast(b, 1)): { x: number; y: number } | null {
+  const y = r.y;
+  const edge = Math.ceil(front[y]!) - 1;
+  const blocked = (x: number) => !!unitAt(b, x, y) || IMPASSABLE[terrainAt(b, x, y)];
+  let x = Math.min(r.x, edge);
+  if (r.x > edge) while (x >= 0 && blocked(x)) x--;
+  if (x < 0 || blocked(x)) return null;
+  return { x, y };
+}
+
+export function incomingSoon(b: Battle, within = 2): (Incoming & { at: { x: number; y: number } | null; in: number })[] {
+  return b.incoming
+    .filter((r) => r.turn > b.turn && r.turn <= b.turn + within)
+    .map((r) => ({ ...r, in: r.turn - b.turn, at: arrivalSpot(b, r, tideForecast(b, r.turn - b.turn)) }));
 }
 
 function spawnReinforcements(b: Battle) {
-  const m = missionLookup(b.mission);
-  for (const r of m.reinforcements ?? []) {
+  for (const r of b.incoming) {
     if (r.turn !== b.turn) continue;
-    const y = r.y;
-    const edge = Math.ceil(tideForecast(b, 1)[y]!) - 1;
-    const blocked = (x: number) => !!unitAt(b, x, y) || IMPASSABLE[terrainAt(b, x, y)];
-    let x = Math.min(r.x, edge);
-    if (r.x > edge) while (x >= 0 && blocked(x)) x--;
-    if (x < 0 || blocked(x)) continue;
-    const u = makeEnemy(b, r.type, x, y);
+    const spot = arrivalSpot(b, r);
+    if (!spot) continue;
+    const u = makeEnemy(b, r.type, spot.x, spot.y);
     u.ap = 0;
     u.born = b.turn;
     emit(b, { t: "spawn", unit: u.id });
@@ -1060,6 +1125,7 @@ export function createBattle(
     pilots: structuredClone(pilots),
     difficulty,
     result: null,
+    incoming: structuredClone(m.reinforcements ?? []),
     stats: { shots: 0, hits: 0, actions: 0 },
   };
   tide.front = frontFrom(tide, tide.front, 0, tide.extra);
@@ -1084,8 +1150,11 @@ export function createBattle(
       kills: 0,
     });
   });
-  for (const e of m.enemies) makeEnemy(b, e.type, e.x, e.y);
-  for (const p of m.pickups) addPickup(b, p.x, p.y, p.label, structuredClone(p.items));
+  for (const e of m.enemies) {
+    const u = makeEnemy(b, e.type, e.x, e.y);
+    if (e.want) u.want = e.want;
+  }
+  for (const p of m.pickups) addPickup(b, p.x, p.y, p.label, structuredClone(p.items), p.id);
   setAims(b);
   log(b, m.objective, "info");
   return b;
@@ -1097,8 +1166,16 @@ export function aimOf(b: Battle, e: Unit): Unit | undefined {
   return t && t.state === "active" && !t.foot && t.side !== e.side ? t : undefined;
 }
 
+export const FRENZY_STRIDE = 2;
+
+export function raging(e: Unit): boolean {
+  return !!e.frenzy && intact(e, "legs");
+}
+
 export function stride(b: Battle, e: Unit): number {
   if (e.ai === "beast") return moveRange(b, e) * 2;
+  if (raging(e)) return moveRange(b, e) + FRENZY_STRIDE;
+  if (e.ai === "sniper") return 0;
   const ws = weapons(e);
   if (ws.length && ws.every((w) => w.w.heavy)) return 0;
   return moveRange(b, e);
@@ -1115,18 +1192,30 @@ export function silent(b: Battle, e: Unit): boolean {
 
 export function chooseAim(b: Battle, e: Unit): string | undefined {
   const shells = b.units.filter((u) => u.side !== e.side && u.state === "active" && !u.foot);
-  if (!shells.length || silent(b, e)) return undefined;
+  if (!shells.length || silent(b, e) || e.routed) return undefined;
   const reach = threatReach(b, e);
+  const greedy = e.ai === "raider" || !!e.frenzy;
+  const still = stride(b, e) === 0;
+  const minR = Math.min(...weapons(e).map((w) => w.w.min));
   const score = (t: Unit) => {
     const d = cheb(e.x, e.y, t.x, t.y);
-    const near = d <= reach;
-    return (near ? 0 : 1000) + (near && e.ai === "raider" && t.cargo.length ? -100 : 0) + d * 10 + (t.parts.core?.hp ?? 0) * 0.1;
+    const near = d <= reach && (!still || d >= minR);
+    return (near ? 0 : 1000) + (near && greedy && t.cargo.length ? -100 - load(t) : 0) + d * 10 + (t.parts.core?.hp ?? 0) * 0.1;
   };
   return shells.reduce((a, t) => (score(t) < score(a) ? t : a), shells[0]!).id;
 }
 
+let lootPicker: (b: Battle, u: Unit) => string | undefined = () => undefined;
+export function setLootPicker(f: (b: Battle, u: Unit) => string | undefined) {
+  lootPicker = f;
+}
+
 export function setAims(b: Battle) {
-  for (const e of b.units) if (e.side === "enemy" && e.state === "active") e.aim = chooseAim(b, e);
+  for (const e of b.units)
+    if (e.side === "enemy" && e.state === "active") {
+      e.aim = chooseAim(b, e);
+      if (e.ai === "porter") e.loot = lootPicker(b, e);
+    }
 }
 
 export function intentOf(b: Battle, e: Unit): Unit | undefined {

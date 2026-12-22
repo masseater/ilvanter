@@ -49,7 +49,7 @@ export type Pilot = {
   avatar?: boolean;
 };
 
-export type AiKind = "raider" | "beast" | "keeper" | "boss" | "guard";
+export type AiKind = "raider" | "beast" | "keeper" | "boss" | "guard" | "chief" | "porter" | "sniper";
 
 export type Terrain = "plain" | "scrub" | "rubble" | "rock" | "pillar" | "water" | "deck" | "deep" | "gate";
 
@@ -84,10 +84,17 @@ export type Unit = {
   born?: number;
   aim?: string;
   fired?: number;
+  loot?: string;
+  want?: string;
+  routed?: boolean;
+  raised?: number;
+  rings?: number;
+  frenzy?: boolean;
 };
 
 export type Pickup = {
   id: string;
+  key?: string;
   x: number;
   y: number;
   label: string;
@@ -103,9 +110,9 @@ export type MissionDef = {
   extract: "west" | { x: number; y: number }[];
   tide: { start: number; every: number; delay: number; rowJitter: number[] };
   allyStart: { x: number; y: number }[];
-  enemies: { x: number; y: number; type: string }[];
+  enemies: { x: number; y: number; type: string; want?: string }[];
   reinforcements?: { turn: number; x: number; y: number; type: string }[];
-  pickups: { x: number; y: number; label: string; items: Cargo[] }[];
+  pickups: { x: number; y: number; label: string; items: Cargo[]; id?: string }[];
   objective: string;
   requiredCargo?: string;
   intro?: string;
@@ -199,6 +206,8 @@ export type Battle = {
   difficulty: Difficulty;
   result: null | "escaped" | "wiped" | "leaderLost";
   peopleLost?: string[];
+  incoming: { turn: number; x: number; y: number; type: string }[];
+  ringLimit?: number;
   stats: { shots: number; hits: number; actions: number; enemyTurns?: number; quietTurns?: number };
 };
 
