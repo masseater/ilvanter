@@ -265,9 +265,31 @@ export function canAttack(b: Battle, a: Unit, weaponSlot: Slot, t: Unit): boolea
   if (a.ap < 1 || t.state !== "active" || t.side === a.side || !t.parts.core) return false;
   const w = weaponAt(a, weaponSlot);
   if (!w) return false;
-  if (w.heavy && a.moved) return false;
+  if (w.heavy && (a.moved || reloading(b, a))) return false;
   const h = hitInfo(b, a, weaponSlot, t, "core");
   return h.inRange && h.los;
+}
+
+let enemyShots = 0;
+
+export function reloading(b: Battle, a: Unit): boolean {
+  return a.fired !== undefined && b.turn - a.fired < 2;
+}
+
+export const PULL_AT = 6;
+
+export function salvageWeight(u: Unit): number {
+  return u.cargo.reduce((s, c) => s + (c.kind === "part" || (c.kind === "relic" && c.id === "heart") ? cargoWeight(c) : 0), 0);
+}
+
+export function pulling(b: Battle, u: Unit): boolean {
+  return u.side === "ally" && u.state === "active" && !u.foot && salvageWeight(u) >= PULL_AT;
+}
+
+export function pullRows(b: Battle): number[] {
+  const rows = new Array(b.h).fill(0);
+  for (const u of b.units) if (pulling(b, u)) for (const y of [u.y - 1, u.y, u.y + 1]) if (y >= 0 && y < b.h) rows[y] = 1;
+  return rows;
 }
 
 export function targetableSlots(t: Unit): Slot[] {
@@ -331,7 +353,7 @@ export function setTerrain(b: Battle, i: number, t: Terrain) {
 
 export function gateTargets(b: Battle, u: Unit, weaponSlot: Slot): { x: number; y: number }[] {
   const w = weaponAt(u, weaponSlot);
-  if (!w || u.ap < 1 || u.foot || (w.heavy && u.moved) || w.pull) return [];
+  if (!w || u.ap < 1 || u.foot || (w.heavy && (u.moved || reloading(b, u))) || w.pull) return [];
   const out: { x: number; y: number }[] = [];
   for (const i of b.gate ?? []) {
     if (b.terrain[i] !== "gate") continue;
@@ -536,10 +558,12 @@ export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, 
   const w = weaponAt(a, weaponSlot);
   if (!w) return;
   const dmg = shotDamage(b, a, w);
+  if (w.heavy) a.fired = b.turn;
   const info = hitInfo(b, a, weaponSlot, t, slot);
   const chance = reaction ? Math.max(5, info.chance - 10) : info.chance;
   const hit = roll(b.rng, chance);
   b.stats.shots += a.side === "ally" ? 1 : 0;
+  if (a.side === "enemy" && !reaction) enemyShots++;
   a.facing = Math.atan2(t.y - a.y, t.x - a.x);
   if (!hit) {
     emit(b, {
@@ -664,6 +688,7 @@ export function apply(b: Battle, c: Command): string | null {
         b.gateFell = { ...b.gateFell, [i]: b.turn };
       }
       u.ap = 0;
+      if (w.heavy) u.fired = b.turn;
       u.facing = Math.atan2(c.y - u.y, c.x - u.x);
       b.stats.shots++;
       b.stats.hits++;
@@ -795,8 +820,10 @@ export function tideForecast(b: Battle, turns: number): number[] {
   let acc = t.acc;
   let front = t.front;
   const extra = [...t.extra];
+  const pull = pullRows(b);
   for (let i = 0; i < turns; i++) {
     acc += tideStep(b, b.turn + i);
+    for (let y = 0; y < extra.length; y++) extra[y] = extra[y]! + pull[y]!;
     if (t.pending && b.turn + i > t.pending.turn && (i === 0 || b.turn + i - 1 <= t.pending.turn))
       for (const r of t.pending.rows) extra[r] = extra[r]! + t.pending.amount;
     front = frontFrom(t, front, acc, extra);
@@ -812,6 +839,10 @@ function advanceTide(b: Battle) {
     for (const r of t.pending.rows) t.extra[r] = t.extra[r]! + t.pending.amount;
     t.pending = null;
   }
+  const pull = pullRows(b);
+  for (let y = 0; y < t.extra.length; y++) t.extra[y] = t.extra[y]! + pull[y]!;
+  const pullers = b.units.filter((u) => pulling(b, u));
+  if (pullers.length) log(b, `積んだ殻の部品に引かれ、潮が${pullers.map((u) => u.name).join("と")}の列へ寄った。`, "warn");
   t.front = frontFrom(t, t.front, t.acc, t.extra);
   emit(b, { t: "tide", before, after: [...t.front] });
   for (const u of b.units) {
@@ -892,10 +923,16 @@ export function endAllyPhase(b: Battle) {
       u.moved = false;
     }
   const order = b.units.filter((u) => u.side === "enemy" && u.state === "active");
+  const armed = order.some((u) => weapons(u).length > 0);
+  const shotsBefore = enemyShots;
   for (const u of order) {
     if (ended(b)) return;
     if (u.state !== "active") continue;
     enemyPlanner(b, u);
+  }
+  if (armed) {
+    b.stats.enemyTurns = (b.stats.enemyTurns ?? 0) + 1;
+    if (enemyShots === shotsBefore) b.stats.quietTurns = (b.stats.quietTurns ?? 0) + 1;
   }
   if (ended(b)) return;
   advanceTide(b);
@@ -1060,13 +1097,25 @@ export function aimOf(b: Battle, e: Unit): Unit | undefined {
   return t && t.state === "active" && !t.foot && t.side !== e.side ? t : undefined;
 }
 
+export function stride(b: Battle, e: Unit): number {
+  if (e.ai === "beast") return moveRange(b, e) * 2;
+  const ws = weapons(e);
+  if (ws.length && ws.every((w) => w.w.heavy)) return 0;
+  return moveRange(b, e);
+}
+
 export function threatReach(b: Battle, e: Unit): number {
-  return moveRange(b, e) + Math.max(0, ...weapons(e).map((w) => w.w.max));
+  return stride(b, e) + Math.max(0, ...weapons(e).map((w) => w.w.max));
+}
+
+export function silent(b: Battle, e: Unit): boolean {
+  const ws = weapons(e);
+  return !ws.length || ws.every((w) => w.w.heavy && reloading(b, e));
 }
 
 export function chooseAim(b: Battle, e: Unit): string | undefined {
   const shells = b.units.filter((u) => u.side !== e.side && u.state === "active" && !u.foot);
-  if (!shells.length) return undefined;
+  if (!shells.length || silent(b, e)) return undefined;
   const reach = threatReach(b, e);
   const score = (t: Unit) => {
     const d = cheb(e.x, e.y, t.x, t.y);
@@ -1080,8 +1129,15 @@ export function setAims(b: Battle) {
   for (const e of b.units) if (e.side === "enemy" && e.state === "active") e.aim = chooseAim(b, e);
 }
 
+export function intentOf(b: Battle, e: Unit): Unit | undefined {
+  const t = aimOf(b, e);
+  if (t) return t;
+  const id = chooseAim(b, e);
+  return id ? b.units.find((x) => x.id === id) : undefined;
+}
+
 export function aimedAt(b: Battle, t: Unit): Unit[] {
-  return b.units.filter((e) => e.side === "enemy" && e.state === "active" && aimOf(b, e) === t);
+  return b.units.filter((e) => e.side === "enemy" && e.state === "active" && intentOf(b, e) === t);
 }
 
 export function allyUnits(b: Battle) {

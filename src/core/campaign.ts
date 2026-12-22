@@ -132,6 +132,11 @@ export function newCampaign(seed: number, difficulty: Difficulty, cycle: number,
   if (cycle > 1 && echo) {
     if (echo.horn) c.flags.echo_horn = true;
     else if (!echo.shellless) c.flags.echo_gate = true;
+    if (echo.shellless) {
+      c.flags.echo_sou = true;
+      const f = buildFrameFrom(c, ["core_old", "legs_std", "arm_rifle"]);
+      f.pilot = "sou";
+    }
     if (echo.rescued.includes("潮見のオト")) c.flags.echo_oto = true;
     if (echo.rescued.some((n) => n.startsWith("ニレの集落"))) c.flags.echo_elm = true;
   }
@@ -178,14 +183,15 @@ export function frameStats(c: Campaign, f: FrameBuild) {
     const p = partByUid(c, f.slots[s]);
     if (!p) continue;
     const d = part(p.def);
-    if (s === "legs") mp += p.hp > 0 ? (d.mp ?? 0) : 1;
-    else mp += p.hp > 0 ? (d.mp ?? 0) : 0;
+    mp += p.hp > 0 ? (d.mp ?? 0) : 0;
     carry += p.hp > 0 ? (d.carry ?? 0) : 0;
     armor += p.hp;
     if (d.weapon && p.hp > 0) weapons.push(d.weapon.name);
   }
   const pilot = f.pilot ? c.pilots[f.pilot] : undefined;
   if (pilot?.traits.includes("swift")) mp += 1;
+  const legs = partByUid(c, f.slots.legs);
+  if (!legs || legs.hp <= 0) mp = 1;
   if (pilot?.traits.includes("scavenger")) carry += 2;
   return { mp, carry, armor, weapons, weight: frameWeight(c, f) };
 }
@@ -247,6 +253,21 @@ export function fieldMission(c: Campaign, missionId: string): MissionDef {
   const m = mission(missionId);
   let enemies = [...m.enemies];
   if (missionId === "hollow" && c.relics.includes("heart")) enemies.push({ x: 14, y: 1, type: "keeper" });
+  let tide = m.tide;
+  let pickups = m.pickups;
+  let reinforcements = m.reinforcements;
+  if (missionId === "marsh" && c.flags.marsh_reeds) {
+    enemies = enemies.filter((e) => e.type !== "beast");
+    tide = { ...tide, delay: Math.max(0, tide.delay - 1) };
+  }
+  if (missionId === "weir" && c.flags.weir_shut) {
+    tide = { ...tide, delay: tide.delay + 2 };
+    pickups = pickups.filter((p) => !p.items.some((i) => i.kind === "supply" && i.what === "provisions"));
+  }
+  if (missionId === "tunnel" && c.flags.tunnel_sealed) {
+    reinforcements = (reinforcements ?? []).filter((r) => r.type !== "beast");
+    tide = { ...tide, delay: Math.max(0, tide.delay - 1) };
+  }
   if (missionId === "pass") {
     const spots = [
       [3, 2],
@@ -255,7 +276,7 @@ export function fieldMission(c: Campaign, missionId: string): MissionDef {
     for (let i = 0; i < passKeepers(c); i++) enemies.push({ x: spots[i]![0], y: spots[i]![1], type: "keeper" });
     if (c.relics.includes("chart")) enemies = enemies.filter((e) => !(e.type === "keeper" && e.x === 6 && e.y === 2));
   }
-  return { ...m, enemies };
+  return { ...m, enemies, tide, pickups, reinforcements };
 }
 
 export function battlePress(c: Campaign, missionId: string): TidePlan {
@@ -570,6 +591,26 @@ export function mount(c: Campaign, frameId: string, slot: Slot, uid: string | nu
 }
 
 export const FRAME_NAMES = ["クグイ", "ヒバリ", "シギ", "ツバメ", "カケス"];
+
+function buildFrameFrom(c: Campaign, defs: string[]): FrameBuild {
+  const slots: Partial<Record<Slot, string>> = {};
+  for (const d of defs) slots[part(d).slot] = addPart(c, d).uid;
+  const name = FRAME_NAMES.find((n) => !c.frames.some((f) => f.name === n)) ?? `殻${c.frames.length + 1}`;
+  const f: FrameBuild = { id: `f${++c.uid}`, name, slots, pilot: null };
+  c.frames.push(f);
+  return f;
+}
+
+export function echoNotes(e: Echo, cycle: number): string[] {
+  const out: string[] = [];
+  if (cycle < 2) out.push("南の旧道が開く。昔の渡りが使った、戦場を一つ通る近道");
+  if (e.horn) out.push("角を折ったので、白蛇の角は塩で継がれて固くなる（耐久8→12）。門を崩すほうが楽になる");
+  else if (!e.shellless) out.push("門を崩して抜けたので、塩の門が厚く盛られる（耐久6→10）。角を折るほうが楽になる");
+  if (e.shellless) out.push("峠で殻を失ったので、前哨の倉に組みかけの殻が残っている。最初の朝からソウの殻が出せる");
+  if (e.rescued.includes("潮見のオト")) out.push("潮見のオトを救ったので、オトが灯台ではなく前哨で待ち、最初から乗る");
+  if (e.rescued.some((n) => n.startsWith("ニレの集落"))) out.push("ニレの集落を乗せたので、集落の人々が自分たちの糧を持って待っている");
+  return out;
+}
 
 export function buildFrame(c: Campaign): FrameBuild | null {
   const spare = spareParts(c);

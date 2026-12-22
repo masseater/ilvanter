@@ -3,7 +3,7 @@ import { planAlly } from "../core/ai.ts";
 import { pickupsNear, targetableSlots } from "../core/battle.ts";
 import { sceneStep } from "../core/flow.ts";
 import { seedRng } from "../core/rng.ts";
-import { newCampaign } from "../core/campaign.ts";
+import { newCampaign, type Campaign } from "../core/campaign.ts";
 import { encode } from "../core/save.ts";
 import type { App } from "./app.ts";
 
@@ -77,23 +77,27 @@ export function installDebug(app: App) {
     },
     hubPlan: (policy: number) => (app.c ? hubChoice(app.c, CAMPAIGN_POLICIES[policy]!) : null),
     nextRoute: (policy: number, seed: number) => (app.c ? pickRoute(app.c, CAMPAIGN_POLICIES[policy]!, seedRng(seed + app.c.day)) : null),
-    playUntil: (policy: number, seed: number, stage: string, mission?: string) => {
-      const c = newCampaign(seed, app.settings.difficulty, 1);
-      let stopped = false;
-      try {
-        autoplay(c, CAMPAIGN_POLICIES[policy]!, seed, 4000, (cc) => {
-          const st = cc.stage;
-          if (st.t === stage && (!mission || ("mission" in st && st.mission === mission))) {
-            stopped = true;
-            throw new Error("stop");
-          }
-        });
-      } catch (e) {
-        if (!stopped) throw e;
-      }
-      app.c = c;
-      app.forceSync();
-      return c.stage.t;
-    },
+    playUntil: (policy: number, seed: number, stage: string, mission?: string) =>
+      runUntil(app, newCampaign(seed, app.settings.difficulty, 1), policy, seed, stage, mission),
+    continueUntil: (policy: number, seed: number, stage: string, mission?: string) =>
+      app.c ? runUntil(app, app.c, policy, seed, stage, mission) : null,
   };
+}
+
+function runUntil(app: App, c: Campaign, policy: number, seed: number, stage: string, mission?: string) {
+  let stopped = false;
+  try {
+    autoplay(c, CAMPAIGN_POLICIES[policy]!, seed, 4000, (cc) => {
+      const st = cc.stage;
+      if (st.t === stage && (!mission || ("mission" in st && st.mission === mission))) {
+        stopped = true;
+        throw new Error("stop");
+      }
+    });
+  } catch (e) {
+    if (!stopped) throw e;
+  }
+  app.c = c;
+  app.forceSync();
+  return c.stage.t;
 }

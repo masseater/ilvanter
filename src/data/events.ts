@@ -4,6 +4,8 @@ const N = "narr";
 
 export type DeckEvent = Scene & { when: Cond; weight: number };
 
+const BEFORE_PASS: Cond = { all: [{ not: { flag: "escaped_pass" } }, { not: { flag: "pass_failed" } }] };
+
 export const EVENTS: DeckEvent[] = [
   {
     id: "ev_fever",
@@ -79,9 +81,9 @@ export const EVENTS: DeckEvent[] = [
       {
         choice: [
           {
-            label: "一番重い予備の部品を谷へ落とす",
+            label: "一番重い予備の部品を道端へ下ろす",
             then: [
-              { do: { dropHeaviest: true, journal: "積荷が崩れかけ、重い部品を谷へ落とした。" } },
+              { do: { dropHeaviest: true, journal: "積荷が崩れかけ、重い部品を道端へ下ろした。" } },
               { s: "jin", t: "脚が軽くなった。……惜しいがな。" },
             ],
           },
@@ -285,7 +287,10 @@ export const EVENTS: DeckEvent[] = [
               { s: "haru", t: "名前、つけていい？ ……シロ。そのまんまだけど。" },
             ],
           },
-          { label: "谷へ返す", then: [{ do: { set: { stone_bird_returned: true } } }, { s: N, t: "石の鳥は音もなく落ちていった。" }] },
+          {
+            label: "手すりから放す",
+            then: [{ do: { set: { stone_bird_returned: true } } }, { s: N, t: "石の鳥は手すりを離れ、音もなく地面に落ちた。" }],
+          },
         ],
       },
       { end: "hub" },
@@ -386,7 +391,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_serpent",
     bg: "camp",
-    when: { all: [{ day: 9 }, { not: { flag: "heard_serpent" } }] },
+    when: { all: [{ day: 9 }, { not: { flag: "heard_serpent" } }, BEFORE_PASS] },
     weight: 4,
     steps: [
       { s: "jin", t: "眠れんのか。……白蛇の話をしてやろう。前の渡りが峠で見たものだ。" },
@@ -641,7 +646,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_ledger",
     bg: "camp",
-    when: { day: 11 },
+    when: { all: [{ day: 11 }, BEFORE_PASS] },
     weight: 3,
     steps: [
       { s: N, t: "サヨが、灯の下で渡りの帳面を開いている。頁の端は塩で固くなっていた。" },
@@ -678,7 +683,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_gather",
     bg: "camp",
-    when: { day: 13 },
+    when: { all: [{ day: 13 }, BEFORE_PASS] },
     weight: 5,
     steps: [
       { s: N, t: "峠の方角の白い岩肌に、昨日まで無かった影がいくつも立っている。" },
@@ -749,7 +754,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_tidebook",
     bg: "camp",
-    when: { visited: "lighthouse" },
+    when: { all: [{ visited: "lighthouse" }, BEFORE_PASS] },
     weight: 4,
     steps: [
       { s: N, t: "ジンが、灯台で写してきた潮見の帳面の数字を、灯の下で並べ直している。" },
@@ -781,7 +786,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_stonemap",
     bg: "camp",
-    when: { all: [{ relic: "sleepers" }, { alive: "haru" }, { not: { flag: "pass_scouted" } }] },
+    when: { all: [{ relic: "sleepers" }, { alive: "haru" }, { not: { flag: "pass_scouted" } }, BEFORE_PASS] },
     weight: 4,
     steps: [
       { s: N, t: "ハルが、甲板に寝かせた石の子の指の間から覗く紙を、灯で照らしている。" },

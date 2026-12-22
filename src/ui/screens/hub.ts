@@ -195,7 +195,7 @@ export function hubScreen(app: App): Screen {
       h(
         "p",
         { class: "stats" },
-        h("span", null, `歩み ${st.mp}`),
+        h("span", null, `歩み ${ok ? st.mp : "—"}`),
         h("span", null, `積載 ${st.carry}`),
         h("span", null, `装甲 ${st.armor}`),
         h("span", null, st.weapons.join("・") || "武器なし"),

@@ -58,6 +58,8 @@ export type Effect = {
   wearSpares?: number;
   heal?: boolean;
   rescue?: string;
+  halfDay?: boolean;
+  wearLegs?: number;
 };
 
 export type Step =
@@ -154,6 +156,18 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
   }
   if (e.drop) jettison(c, { relic: e.drop });
   if (e.tide) c.tide += e.tide;
+  if (e.halfDay) c.tide += tidePerDay(c) * 0.5;
+  if (e.wearLegs) {
+    let n = 0;
+    for (const f of c.frames) {
+      const legs = f.slots.legs ? c.parts.find((p) => p.uid === f.slots.legs) : undefined;
+      if (legs && legs.hp > 1) {
+        legs.hp = Math.max(1, legs.hp - e.wearLegs);
+        n++;
+      }
+    }
+    if (n) notes.push(`殻${n}機の脚の装甲が${e.wearLegs}減った`);
+  }
   if (e.tideMargin !== undefined) c.tide = Math.max(c.tide, node(c.node).x - e.tideMargin * tidePerDay(c));
   if (e.days) notes.push(...passDays(c, e.days));
   if (e.part) addPart(c, e.part.def, e.part.hp);

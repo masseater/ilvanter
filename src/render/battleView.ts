@@ -111,6 +111,12 @@ export class BattleView {
     this.panTarget = Math.min(this.panMax, Math.max(0, t));
   }
 
+  focus(x: number) {
+    if (!this.rot || this.panMax <= 0) return;
+    const sy = (this.bw - x - 0.5) * this.ts;
+    this.panTarget = Math.min(this.panMax, Math.max(0, sy - this.avail * 0.45));
+  }
+
   tileAt(px: number, py: number): { x: number; y: number } | null {
     if (this.rot) {
       const ly = px - this.ox;

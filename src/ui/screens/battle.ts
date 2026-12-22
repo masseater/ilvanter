@@ -2,8 +2,14 @@ import { pursuers, PURSUIT_BOSS, PURSUIT_FOOD, PURSUIT_TIDE } from "../../core/c
 import { audio } from "../../audio/audio.ts";
 import {
   adjacentOrSame,
-  aimOf,
   aimedAt,
+  chooseAim,
+  intentOf,
+  pulling,
+  PULL_AT,
+  salvageWeight,
+  silent,
+  threatReach,
   apply,
   canAttack,
   shotDamage,
@@ -152,6 +158,7 @@ export function battleScreen(app: App): Screen {
   };
 
   let undoSnap: string | null = null;
+  let undoUnit: string | null = null;
   const run = (cmd: Command) => {
     const before = cmd.t === "move" ? JSON.stringify({ ...b, events: [] }) : null;
     const err = apply(b, cmd);
@@ -161,6 +168,7 @@ export function battleScreen(app: App): Screen {
       return false;
     }
     undoSnap = before && b.events.every((ev) => ev.t === "move") ? before : null;
+    undoUnit = undoSnap && cmd.t === "move" ? cmd.unit : null;
     app.clearToasts("warn");
     queue.push(...b.events.splice(0));
     mode = { k: "idle" };
@@ -333,7 +341,11 @@ export function battleScreen(app: App): Screen {
         id: "pickup",
         label: "拾う",
         enabled: u.ap >= 1 && near.length > 0 && !u.foot,
-        why: u.foot ? "徒歩では運べない" : "隣に拾えるものが無い",
+        why: u.foot
+          ? "徒歩では運べない"
+          : b.pickups.some((p) => Math.abs(p.x - u.x) === 1 && Math.abs(p.y - u.y) === 1)
+            ? "斜めの荷には届かない。上下左右の隣へ"
+            : "上下左右の隣に拾えるものが無い",
         on: () => openPickup(u, near[0]!),
       });
       out.push({
@@ -391,6 +403,8 @@ export function battleScreen(app: App): Screen {
           why: u.ap < 1 ? "行動が残っていない" : "届く所に塩の門が無い",
           on: () => {
             mode = { k: "gate" };
+            const cells = gateWeapons(b, u).flatMap((w) => gateTargets(b, u, w.slot));
+            if (cells.length) view.focus(Math.min(...cells.map((c) => c.x)));
             refreshReach();
             refreshUi();
           },
@@ -404,7 +418,8 @@ export function battleScreen(app: App): Screen {
         });
     }
     if (onlyFootLeft(b)) out.push({ id: "retreat", label: "退く", enabled: true, on: () => retreat() });
-    if (undoSnap) out.push({ id: "undo", label: app.narrow ? "戻す" : "歩きを戻す", enabled: true, on: () => undoMove() });
+    if (undoSnap && u && undoUnit === u.id)
+      out.push({ id: "undo", label: app.narrow ? "戻す" : "歩きを戻す", enabled: true, on: () => undoMove() });
     out.push({ id: "endTurn", label: "番を終える", enabled: true, on: () => endTurn() });
     return out;
   };
@@ -452,7 +467,7 @@ export function battleScreen(app: App): Screen {
     if (mode.k === "dialog") mode = { k: "idle" };
   };
 
-  const openPickup = (u: Unit, first: Pickup) => {
+  const openPickup = (u: Unit, first: Pickup, walk?: { x: number; y: number }) => {
     const near = pickupsNear(b, u);
     let pk = near.find((p) => p.id === first.id) ?? first;
     const chosen = new Set<number>();
@@ -560,6 +575,19 @@ export function battleScreen(app: App): Screen {
               ),
             )
           : null,
+        (() => {
+          const salv = (it: Cargo) => (it.kind === "part" || (it.kind === "relic" && it.id === "heart") ? cargoWeight(it) : 0);
+          const after =
+            u.cargo.reduce((s2, it, i) => s2 + (leave.has(i) ? 0 : salv(it)), 0) +
+            [...chosen].reduce((s2, i) => s2 + salv(pk.items[i]!), 0);
+          return after >= PULL_AT
+            ? h(
+                "p",
+                { class: "loadline warn" },
+                `殻の部品が重さ${after}になる。${PULL_AT}以上積んだ殻は潮を引き、この殻の列と両隣の列の潮が番ごとに1列余分に寄る`,
+              )
+            : null;
+        })(),
         h(
           "p",
           { class: `loadline ${over ? "bad" : halfWarn ? "warn" : ""}` },
@@ -570,6 +598,19 @@ export function battleScreen(app: App): Screen {
           "div",
           { class: "dlg-actions" },
           h("button", { class: "btn", onclick: () => closeDialog() }, "やめる"),
+          walk
+            ? h(
+                "button",
+                {
+                  class: "btn",
+                  onclick: () => {
+                    closeDialog();
+                    run({ t: "move", unit: u.id, x: walk.x, y: walk.y });
+                  },
+                },
+                "拾わずにこの升へ歩く",
+              )
+            : null,
           h(
             "button",
             {
@@ -696,18 +737,45 @@ export function battleScreen(app: App): Screen {
       }),
     );
 
+  const fallbackOf = (u: Unit, by: Unit[]) => {
+    const was = u.state;
+    u.state = "out";
+    const next = by.map((e) => {
+      const id = chooseAim(b, e);
+      return id ? b.units.find((x) => x.id === id)?.name : undefined;
+    });
+    u.state = was;
+    return [...new Set(next.filter((n): n is string => !!n))];
+  };
+
   const aimNote = (u: Unit) => {
     if (u.side === "enemy") {
-      const t = aimOf(b, u);
-      return h("p", { class: "aim-note" }, t ? `次の敵の番に狙う　${t.name}` : "狙う殻が無い。次の番は狙いを付け直すだけで撃たない");
+      if (weapons(u).length && silent(b, u)) return h("p", { class: "aim-note" }, "重砲を構え直している。次の敵の番は撃たない");
+      const t = intentOf(b, u);
+      const reach = `届く範囲${threatReach(b, u)}升${u.ai === "beast" ? "（二度駆けて噛む）" : weapons(u).some((w) => w.w.heavy) ? "（動かずに撃ち、撃てば一番構え直す）" : ""}`;
+      return h("p", { class: "aim-note" }, t ? `次の敵の番に狙う　${t.name}　${reach}` : `狙える殻が無い　${reach}`);
     }
+    const pull = pulling(b, u)
+      ? h(
+          "p",
+          { class: "aim-note warn" },
+          `積んだ殻の部品（重さ${salvageWeight(u)}）が潮を引く。この殻の列と両隣の列の潮が、番ごとに1列余分に寄る`,
+        )
+      : null;
     const by = aimedAt(b, u);
-    if (!by.length) return h("p", { class: "aim-note" }, "次の敵の番、どの敵にも狙われていない");
+    if (!by.length) return h("div", null, h("p", { class: "aim-note" }, "次の敵の番、どの敵にも狙われていない"), pull);
     const max = by.reduce((a, e) => a + Math.max(0, ...weapons(e).map((w) => shotDamage(b, e, w.w))), 0);
+    const next = fallbackOf(u, by);
     return h(
-      "p",
-      { class: "aim-note warn" },
-      `次の敵の番に狙われる　${by.map((e) => e.name).join("、")}（当たれば最大${max}）。届かない所へ退くか、遮蔽に入るか、先に倒す`,
+      "div",
+      null,
+      h(
+        "p",
+        { class: "aim-note warn" },
+        `次の敵の番に狙われる　${by.map((e) => e.name).join("、")}（当たれば最大${max}）。届かない所へ退くか、遮蔽に入るか、先に倒す`,
+      ),
+      next.length ? h("p", { class: "aim-note" }, `離脱すれば、狙いは${next.join("、")}へ移って撃ってくる`) : null,
+      pull,
     );
   };
 
@@ -869,7 +937,12 @@ export function battleScreen(app: App): Screen {
     h(
       "section",
       { class: "sheet" },
-      h("header", null, seal("荷"), h("div", null, h("h3", null, p.label), h("small", null, "隣の升から拾える"))),
+      h(
+        "header",
+        null,
+        seal("荷"),
+        h("div", null, h("h3", null, p.label), h("small", null, "上下左右の隣の升から拾える。斜めからは届かない")),
+      ),
       h(
         "ul",
         { class: "carried" },
@@ -932,8 +1005,15 @@ export function battleScreen(app: App): Screen {
     if (aimed && !seen("aim"))
       return {
         id: "aim",
-        text: "赤い線は次の敵の番の狙い。敵は線の先の殻しか撃たない。狙われたら届かない所へ",
+        text: "赤い線は次の敵の番の狙い。線の先の殻が離脱すれば、敵は次の殻へ狙いを移して撃つ。届かない所へ下がるか、先に倒す",
         tile: aimed,
+      };
+    const puller = allies.find((u) => pulling(b, u));
+    if (puller && !seen("pull"))
+      return {
+        id: "pull",
+        text: `部品を重さ${PULL_AT}以上積んだ殻は潮を引く。その殻の列と両隣の列の潮が番ごとに1列余分に寄る。早めに離脱するか、荷を下ろす`,
+        tile: puller,
       };
     if (gateClosed(b) && !seen("gate"))
       return {
@@ -1435,7 +1515,13 @@ export function battleScreen(app: App): Screen {
     }
     const pk = b.pickups.find((p) => p.x === x && p.y === y);
     if (u && pk && adjacentOrSame(u.x, u.y, pk.x, pk.y) && u.ap >= 1 && !u.foot) {
-      openPickup(u, pk);
+      const walkable = !!reach && reach.has(idx(b, x, y)) && !(x === u.x && y === u.y);
+      const fits = pk.items.some((it) => cargoWeight(it) <= capacity(b, u));
+      if (!fits && walkable) {
+        run({ t: "move", unit: u.id, x, y });
+        return;
+      }
+      openPickup(u, pk, walkable ? { x, y } : undefined);
       return;
     }
     if (u && reach && reach.has(idx(b, x, y)) && !(x === u.x && y === u.y)) {
@@ -1707,7 +1793,7 @@ export function battleScreen(app: App): Screen {
           ? b.units
               .filter((e) => e.side === "enemy" && e.state === "active")
               .flatMap((e) => {
-                const t = aimOf(b, e);
+                const t = intentOf(b, e);
                 return t ? [{ from: e.id, to: t.id, strong: hu === e || (!hu && selected === t.id) }] : [];
               })
           : undefined;

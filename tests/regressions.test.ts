@@ -1,8 +1,21 @@
 import { describe, expect, test } from "vite-plus/test";
 import { CAMPAIGN_POLICIES, autoplay } from "../src/core/autoplay.ts";
-import { retreatOnFoot } from "../src/core/ai.ts";
-import { GATE_HP, apply, createBattle, downUnit, pressTide, setRecordEvents, tideForecast, tidePlan } from "../src/core/battle.ts";
-import { ECHO_GATE_HP, newCampaign, startBattle, type Campaign } from "../src/core/campaign.ts";
+import { planEnemy, retreatOnFoot } from "../src/core/ai.ts";
+import {
+  GATE_HP,
+  aimOf,
+  apply,
+  canAttack,
+  createBattle,
+  downUnit,
+  moveRange,
+  pressTide,
+  setRecordEvents,
+  tideForecast,
+  tidePlan,
+  weapons,
+} from "../src/core/battle.ts";
+import { ECHO_GATE_HP, echoNotes, frameStats, newCampaign, startBattle, type Campaign } from "../src/core/campaign.ts";
 import { autosaveSlots, doomed, endBattle, leaveResult, rest } from "../src/core/flow.ts";
 import { readSave, writeSave, type KV } from "../src/core/save.ts";
 import { MISSIONS } from "../src/data/missions.ts";
@@ -46,7 +59,7 @@ describe("潮の寄せで戦場が始まる前に壊れない", () => {
       }
     });
 
-  test("5つの方針の通しで、どの戦場も開始時に潮の中の敵や荷が無く、増援は潮の外に出る", () => {
+  test("6つの方針の通しで、どの戦場も開始時に潮の中の敵や荷が無く、増援は潮の外に出る", () => {
     setRecordEvents(true);
     const bad: string[] = [];
     for (const p of CAMPAIGN_POLICIES)
@@ -101,7 +114,7 @@ describe("負けた後に再開できる", () => {
       autoplay(c, CAMPAIGN_POLICIES[0]!, 31, 4000, (cc) => {
         for (const slot of autosaveSlots(cc)) writeSave(kv, slot, cc);
         const st = cc.stage;
-        if (st.t === "battle" && cc.stats.battles >= 2) {
+        if (st.t === "battle" && cc.stats.battles >= 2 && st.battle.units.some((u) => u.pilotId === "sendo" && u.state === "active")) {
           const b = st.battle;
           const leader = b.units.find((u) => u.pilotId === "sendo" && u.state === "active")!;
           leader.state = "stone";
@@ -185,7 +198,7 @@ describe("塩の峠は素通りできない", () => {
     expect(reachExit(b, shell)).toBe(true);
   });
 
-  test("5つの方針の通しで、角を折って越える回と門を崩して越える回の両方がある", () => {
+  test("6つの方針の通しで、角を折って越える回と門を崩して越える回の両方がある", () => {
     setRecordEvents(false);
     let horn = 0;
     let breach = 0;
@@ -306,5 +319,139 @@ describe("二周目は前の渡りで変わる", () => {
     expect(a!.flags.knows_pressure).toBe(true);
     expect(n!.rescued ?? []).not.toContain("潮見のオト");
     expect(a!.res.people).toBe(n!.res.people + 1);
+  });
+});
+
+describe("狙いの予告に抜け道が無い", () => {
+  const enemyTurn = (b: Battle, id: string) => {
+    b.events = [];
+    b.phase = "enemy";
+    const u = b.units.find((x) => x.id === id)!;
+    u.ap = 2;
+    u.moved = false;
+    return u;
+  };
+  const shot = (b: Battle, id: string) => b.events.some((e) => e.t === "shot" && e.unit === id);
+  test("狙った殻が離脱しても、撃てる所に別の殻がいれば、敵は狙いを移してその番に撃つ", () => {
+    setRecordEvents(true);
+    let cases = 0;
+    const silent: string[] = [];
+    for (const m of Object.values(MISSIONS))
+      for (let s = 1; s <= 4; s++) {
+        const b = battleOf(m, s);
+        for (const e of b.units.filter((u) => u.side === "enemy" && u.state === "active")) {
+          const t = aimOf(b, e);
+          const ws = weapons(e).filter((w) => !w.w.melee && !w.w.heavy);
+          if (!t || !ws.length) continue;
+          const o = b.units.find(
+            (u) => u.side === "ally" && u.state === "active" && !u.foot && u !== t && ws.some((w) => canAttack(b, e, w.slot, u)),
+          );
+          if (!o) continue;
+          const probe = structuredClone(b);
+          for (const u of probe.units) if (u.side === "ally" && u.id !== o.id) u.state = "out";
+          const pe = enemyTurn(probe, e.id);
+          planEnemy(probe, pe);
+          cases++;
+          if (!shot(probe, pe.id)) silent.push(`${m.id}#${s} ${e.name}`);
+        }
+      }
+    setRecordEvents(false);
+    expect(cases).toBeGreaterThan(5);
+    expect(silent).toEqual([]);
+  });
+
+  test("白化獣は二度駆けて噛む。歩ける距離より一升以上遠い殻にも、その番に牙が届く", () => {
+    setRecordEvents(true);
+    let bites = 0;
+    for (const m of Object.values(MISSIONS))
+      for (let s = 1; s <= 3; s++) {
+        const b = battleOf(m, s);
+        for (const e of b.units.filter((u) => u.side === "enemy" && u.ai === "beast" && u.state === "active")) {
+          const mp = moveRange(b, e);
+          for (const t of b.units.filter((u) => u.side === "ally" && u.state === "active" && !u.foot)) {
+            const d = Math.abs(t.x - e.x) + Math.abs(t.y - e.y);
+            if (d < mp + 2 || d > mp * 2) continue;
+            const probe = structuredClone(b);
+            for (const u of probe.units) if (u.side === "ally" && u.id !== t.id) u.state = "out";
+            const pe = enemyTurn(probe, e.id);
+            pe.aim = t.id;
+            planEnemy(probe, pe);
+            if (shot(probe, pe.id)) bites++;
+          }
+        }
+      }
+    setRecordEvents(false);
+    expect(bites).toBeGreaterThan(0);
+  });
+
+  test("重砲は撃った次の敵の番に撃てない", () => {
+    const m = MISSIONS.yard!;
+    const b = battleOf(m, 1);
+    const cannon = b.units.find((u) => u.side === "enemy" && weapons(u).some((w) => w.w.heavy))!;
+    const heavy = weapons(cannon).find((w) => w.w.heavy)!;
+    const t = b.units.find((u) => u.side === "ally")!;
+    t.x = cannon.x - 3;
+    t.y = cannon.y;
+    const ready = canAttack(b, cannon, heavy.slot, t);
+    cannon.fired = b.turn;
+    expect(canAttack(b, cannon, heavy.slot, t)).toBe(false);
+    b.turn += 1;
+    expect(canAttack(b, cannon, heavy.slot, t)).toBe(false);
+    b.turn += 1;
+    expect(canAttack(b, cannon, heavy.slot, t)).toBe(ready);
+  });
+});
+
+describe("積んだ殻の部品は戦場の潮を引く", () => {
+  test("部品を重さ6以上積んだ殻の列と上下の列だけ、潮の予告が一列早く寄る", () => {
+    const b = battleOf(MISSIONS.outpost!, 1);
+    const u = b.units.find((x) => x.side === "ally" && x.state === "active")!;
+    const before = tideForecast(b, 2);
+    u.cargo.push({ kind: "part", def: "core_std", hp: 1 }, { kind: "part", def: "legs_std", hp: 1 });
+    const after = tideForecast(b, 2);
+    for (let y = 0; y < b.h; y++) {
+      if (Math.abs(y - u.y) <= 1) expect(after[y]).toBeLessThan(before[y]!);
+      else expect(after[y]).toBe(before[y]);
+    }
+  });
+});
+
+describe("どの終わり方でも二周目が変わる", () => {
+  const ends = {
+    角を折って越えた: { rescued: [], horn: true, shellless: false },
+    門を崩して越えた: { rescued: [], horn: false, shellless: false },
+    殻を失って越えた: { rescued: [], horn: false, shellless: true },
+  };
+  for (const [name, e] of Object.entries(ends))
+    test(`${name}周の次の朝に、遊び方の変わる違いが一つ以上あり、終幕に名指しで出る`, () => {
+      expect(echoNotes(e, 2).length).toBeGreaterThan(0);
+      const c = newCampaign(5, "normal", 2, e);
+      const flags = Object.keys(c.flags).filter((k) => k.startsWith("echo_"));
+      expect(flags.length).toBeGreaterThan(0);
+    });
+  test("殻を失った周の次は、ソウの乗る殻が最初の朝から動かせる", () => {
+    const c = newCampaign(5, "normal", 2, ends.殻を失って越えた);
+    const f = c.frames.find((x) => x.pilot === "sou");
+    expect(f).toBeDefined();
+    expect(frameStats(c, f!).mp).toBeGreaterThan(1);
+    expect(c.pilots.sou?.alive).toBe(true);
+  });
+});
+
+describe("自動方針は台詞を変えても選ぶ手を見失わない", () => {
+  test("心臓を捨てる方針は、窪地の夜に心臓を積んでいれば捨てる", () => {
+    let checked = 0;
+    for (const p of CAMPAIGN_POLICIES.filter((x) => x.heart === "drop"))
+      for (let s = 0; s < 4; s++) {
+        const c = newCampaign(800 + s, "normal", 1);
+        let had = false;
+        autoplay(c, p, s, 4000, (cc) => {
+          if (cc.stage.t === "scene" && cc.stage.id === "night" && cc.relics.includes("heart")) had = true;
+        });
+        if (!had) continue;
+        checked++;
+        expect([p.name, s, c.flags.heart_dropped]).toEqual([p.name, s, true]);
+      }
+    expect(checked).toBeGreaterThan(0);
   });
 });

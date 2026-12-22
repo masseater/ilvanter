@@ -2,6 +2,7 @@ import { audio } from "../../audio/audio.ts";
 import {
   canTravel,
   echoOf,
+  echoNotes,
   crewRepair,
   fmtDays,
   deployable,
@@ -523,7 +524,7 @@ export function deployScreen(app: App): Screen {
     return h(
       "span",
       { class: "st" },
-      `胴${core?.hp ?? 0}/${coreMax}　歩み${st.mp}　積載${st.carry}　${st.weapons.join("・") || "武器なし"}`,
+      `胴${core?.hp ?? 0}/${coreMax}　歩み${operable(c, f) ? st.mp : "—"}　積載${st.carry}　${st.weapons.join("・") || "武器なし"}`,
       warn.length ? h("em", { class: "red" }, warn.join("。")) : null,
     );
   };
@@ -534,11 +535,13 @@ export function deployScreen(app: App): Screen {
         const on = chosen.has(f.id);
         const why = d
           ? ""
-          : !f.pilot
-            ? "乗り手がいない"
-            : c.pilots[f.pilot] && c.pilots[f.pilot]!.injury > 0
-              ? `${c.pilots[f.pilot]!.name}は負傷している`
-              : "胴か脚が無い、または胴が壊れている";
+          : !operable(c, f)
+            ? "胴か脚が無い、または胴が壊れている"
+            : !f.pilot
+              ? "乗り手がいない"
+              : c.pilots[f.pilot] && c.pilots[f.pilot]!.injury > 0
+                ? `${c.pilots[f.pilot]!.name}は負傷している`
+                : "乗り手がいない";
         return h(
           "button",
           {
@@ -837,12 +840,11 @@ export function demoEndScreen(app: App): Screen {
             { class: "teaser" },
             "製品版の第二章「塩の森」では、石になった人々を起こすか、殻を守るかを選び続けることになる。母脚の上に町を組み直し、渡りの終わりを探す。",
           ),
+          h("h2", { class: "next-head" }, "次の朝に変わること"),
           h(
-            "p",
-            { class: "note" },
-            c.cycle < 2
-              ? "二周目では南の旧道が開く。この渡りで救った人と、峠の越え方が、次の朝を少し変える。"
-              : "この渡りで救った人と、峠の越え方が、次の朝を少し変える。",
+            "ul",
+            { class: "next-morning" },
+            echoNotes(echoOf(c), c.cycle).map((t) => h("li", null, t)),
           ),
           h(
             "div",
