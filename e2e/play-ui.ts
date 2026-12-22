@@ -13,7 +13,8 @@ page.on("console", (m) => {
 });
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
 type W = { __ilv: Record<string, (...a: unknown[]) => unknown> };
-const ev = <T>(f: string, ...args: unknown[]) => page.evaluate(([f, a]) => (window as unknown as W).__ilv[f as string]!(...(a as unknown[])) as T, [f, args] as const);
+const ev = <T>(f: string, ...args: unknown[]) =>
+  page.evaluate(([f, a]) => (window as unknown as W).__ilv[f as string]!(...(a as unknown[])) as T, [f, args] as const);
 const clickTile = async (x: number, y: number) => {
   const p = await ev<{ x: number; y: number }>("tile", x, y);
   await page.mouse.move(p.x, p.y);
@@ -71,7 +72,11 @@ await idle();
 await page.waitForTimeout(500);
 await page.screenshot({ path: `${out}/p5-turn2.png` });
 const b = await ev<{ turn: number; log: { text: string }[] }>("battle");
-console.log("turn", b.turn, b.log.slice(-8).map((l) => l.text));
+console.log(
+  "turn",
+  b.turn,
+  b.log.slice(-8).map((l) => l.text),
+);
 console.log("fps", await ev("fps"));
 console.log(JSON.stringify(errors, null, 1));
 await browser.close();

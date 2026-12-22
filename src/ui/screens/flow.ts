@@ -543,6 +543,18 @@ export function resultScreen(app: App): Screen {
                 : h("p", { class: "muted" }, "なし"),
             ),
           ),
+          r.pursuit?.length
+            ? h(
+                "div",
+                { class: "pursuit" },
+                h("h3", null, "残してきたもの"),
+                h(
+                  "ul",
+                  { class: "plain lost" },
+                  r.pursuit.map((x) => h("li", null, x)),
+                ),
+              )
+            : null,
           h("h3", null, "乗り手"),
           h(
             "ul",

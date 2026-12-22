@@ -37,7 +37,16 @@ await page.keyboard.press("Enter");
 await page.waitForTimeout(3500);
 await page.screenshot({ path: `${out}/05-battle.png` });
 const stage = async (s: string, mission?: string) =>
-  page.evaluate(([a, b]) => (window as unknown as { __ilv: { playUntil: (p: number, s: number, st: string, m?: string) => string } }).__ilv.playUntil(4, 11, a!, b), [s, mission]);
+  page.evaluate(
+    ([a, b]) =>
+      (window as unknown as { __ilv: { playUntil: (p: number, s: number, st: string, m?: string) => string } }).__ilv.playUntil(
+        4,
+        11,
+        a!,
+        b,
+      ),
+    [s, mission],
+  );
 await stage("hub");
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${out}/06-hub.png` });

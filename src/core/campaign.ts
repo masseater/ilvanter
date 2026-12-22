@@ -30,7 +30,22 @@ export type MissionReport = {
   turns: number;
   actions: number;
   xp: { pilot: string; gain: number; rankUp: boolean }[];
+  pursuit: string[];
 };
+
+export const PURSUIT_TIDE = 0.1;
+export const PURSUIT_FOOD = 2;
+
+export function pursuers(b: Battle): { beasts: number; raiders: number } {
+  let beasts = 0;
+  let raiders = 0;
+  for (const u of b.units) {
+    if (u.side !== "enemy" || u.state !== "active") continue;
+    if (u.ai === "raider") raiders++;
+    else if (u.ai === "beast" || u.ai === "keeper") beasts++;
+  }
+  return { beasts, raiders };
+}
 
 export type Campaign = {
   version: 1;
@@ -372,6 +387,17 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
   c.stats.shots += b.stats.shots;
   c.stats.hits += b.stats.hits;
   c.stats.turns += b.turn;
+  const pursuit: string[] = [];
+  const pu = pursuers(b);
+  if (pu.beasts) {
+    c.tide += pu.beasts * PURSUIT_TIDE;
+    pursuit.push(`残した白化獣${pu.beasts}体が母脚の跡を潮へ伝えた。潮が${(pu.beasts * PURSUIT_TIDE).toFixed(1)}日ぶん近づいた`);
+  }
+  if (pu.raiders) {
+    const food = Math.min(c.res.provisions, pu.raiders * PURSUIT_FOOD);
+    c.res.provisions -= food;
+    pursuit.push(`残した野盗${pu.raiders}人が後をつけ、夜のうちに糧を${food}盗んだ`);
+  }
   const report: MissionReport = {
     mission: b.mission,
     result: b.result,
@@ -381,11 +407,12 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
     turns: b.turn,
     actions: b.stats.actions,
     xp,
+    pursuit,
   };
   c.flags[`done_${b.mission}`] = true;
   c.journal.push({
     day: c.day,
-    text: `${mission(b.mission).name}：${brought.length ? brought.join("、") + "を持ち帰った" : "何も持ち帰れなかった"}${lost.length ? `。${lost.join("、")}を失った` : ""}。`,
+    text: `${mission(b.mission).name}：${brought.length ? brought.join("、") + "を持ち帰った" : "何も持ち帰れなかった"}${lost.length ? `。${lost.join("、")}を失った` : ""}。${pursuit.length ? pursuit.join("。") + "。" : ""}`,
   });
   return report;
 }
