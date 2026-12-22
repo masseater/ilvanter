@@ -41,5 +41,6 @@ export const SPEAKERS: Record<string, { name: string; mark: string }> = {
   roku: { name: "ロク", mark: "六" },
   eda: { name: "エダ", mark: "枝" },
   elder: { name: "ニレの長", mark: "楡" },
+  juu: { name: "ジュウ", mark: "拾" },
   voice: { name: "", mark: "" },
 };

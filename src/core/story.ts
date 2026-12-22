@@ -1,6 +1,17 @@
 import { PILOTS } from "../data/roster.ts";
 import { part } from "../data/parts.ts";
-import { addPart, jettison, passDays, type Campaign, type Flag } from "./campaign.ts";
+import {
+  addPart,
+  dismantle,
+  holdCapacity,
+  holdWeight,
+  jettison,
+  mountedUids,
+  passDays,
+  spareParts,
+  type Campaign,
+  type Flag,
+} from "./campaign.ts";
 import type { Slot } from "./types.ts";
 
 export type Cond =
@@ -9,6 +20,12 @@ export type Cond =
   | { relic: string }
   | { scrap: number }
   | { alive: string }
+  | { visited: string }
+  | { day: number }
+  | { provisions: number }
+  | { heavy: number }
+  | { spare: true }
+  | { damaged: true }
   | { all: Cond[] }
   | { any: Cond[] };
 
@@ -21,6 +38,12 @@ export type Effect = {
   tide?: number;
   days?: number;
   journal?: string;
+  part?: { def: string; hp: number };
+  crew?: number;
+  repairAll?: boolean;
+  scrapHeaviest?: boolean;
+  dropHeaviest?: boolean;
+  xp?: { pilot: string; n: number };
 };
 
 export type Step =
@@ -85,6 +108,15 @@ export function test(c: Campaign, cond: Cond): boolean {
   if ("relic" in cond) return c.relics.includes(cond.relic);
   if ("scrap" in cond) return c.res.scrap >= cond.scrap;
   if ("alive" in cond) return !!c.pilots[cond.alive]?.alive;
+  if ("visited" in cond) return c.visited.includes(cond.visited);
+  if ("day" in cond) return c.day >= cond.day;
+  if ("provisions" in cond) return c.res.provisions >= cond.provisions;
+  if ("heavy" in cond) return holdWeight(c) >= holdCapacity(c) * cond.heavy;
+  if ("spare" in cond) return spareParts(c).length > 0;
+  if ("damaged" in cond) {
+    const m = mountedUids(c);
+    return c.parts.some((p) => m.has(p.uid) && p.hp < part(p.def).armor);
+  }
   if ("all" in cond) return cond.all.every((x) => test(c, x));
   return cond.any.some((x) => test(c, x));
 }
@@ -104,6 +136,26 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
   if (e.drop) jettison(c, { relic: e.drop });
   if (e.tide) c.tide += e.tide;
   if (e.days) notes.push(...passDays(c, e.days));
+  if (e.part) addPart(c, e.part.def, e.part.hp);
+  if (e.crew) c.flags.crew = Number(c.flags.crew ?? 0) + e.crew;
+  if (e.repairAll) {
+    const m = mountedUids(c);
+    for (const p of c.parts) if (m.has(p.uid)) p.hp = part(p.def).armor;
+  }
+  if (e.scrapHeaviest || e.dropHeaviest) {
+    const heavy = spareParts(c).sort((a, b) => part(b.def).weight - part(a.def).weight)[0];
+    if (heavy) {
+      if (e.scrapHeaviest) notes.push(`${part(heavy.def).name}を資材${dismantle(c, heavy.uid)}に変えた`);
+      else {
+        jettison(c, { uid: heavy.uid });
+        notes.push(`${part(heavy.def).name}を捨てた`);
+      }
+    }
+  }
+  if (e.xp) {
+    const p = c.pilots[e.xp.pilot];
+    if (p) p.xp += e.xp.n;
+  }
   if (e.journal) c.journal.push({ day: c.day, text: e.journal });
   return notes;
 }

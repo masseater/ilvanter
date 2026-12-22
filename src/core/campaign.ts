@@ -72,6 +72,7 @@ export type Campaign = {
 
 export const HOLD_BASE = 30;
 export const CREW_REPAIR = 3;
+export const crewRepair = (c: Campaign) => CREW_REPAIR + Number(c.flags.crew ?? 0);
 
 export function newCampaign(seed: number, difficulty: Difficulty, cycle: number): Campaign {
   const c: Campaign = {
@@ -189,11 +190,12 @@ export function overloaded(c: Campaign): boolean {
 
 export function travelDays(c: Campaign, to: string): number {
   const n = node(to);
-  return (n.days ?? 1) + (overloaded(c) ? 1 : 0);
+  const base = n.id === "cliff" && c.flags.cliff_short ? 1 : (n.days ?? 1);
+  return base + (overloaded(c) ? 1 : 0);
 }
 
 export function consumption(c: Campaign): number {
-  return Math.ceil(c.res.people / 10);
+  return Math.ceil(c.res.people / (c.flags.ration ? 13 : 10));
 }
 
 export function daysUntilCaught(c: Campaign): number {
@@ -215,8 +217,11 @@ export function passDays(c: Campaign, days: number): string[] {
       notes.push(`糧が尽きた。${leave}人が母脚を降りた。`);
     }
     for (const p of Object.values(c.pilots)) if (p.injury > 0) p.injury = Math.max(0, p.injury - (p.traits.includes("sturdy") ? 2 : 1));
-    const mounted = mountedUids(c);
-    for (const p of c.parts) if (mounted.has(p.uid)) p.hp = Math.min(part(p.def).armor, p.hp + CREW_REPAIR);
+    if (c.flags.no_repair_tonight) delete c.flags.no_repair_tonight;
+    else {
+      const mounted = mountedUids(c);
+      for (const p of c.parts) if (mounted.has(p.uid)) p.hp = Math.min(part(p.def).armor, p.hp + crewRepair(c));
+    }
   }
   for (const n of ROUTE) {
     if (n.x <= c.tide && !c.flags[`swallowed_${n.id}`]) {

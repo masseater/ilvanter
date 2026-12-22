@@ -18,7 +18,21 @@ import {
   spareParts,
   type Campaign,
 } from "./campaign.ts";
-import { backToHub, deploy, endBattle, leaveResult, openRoute, rest, sceneChoose, sceneNext, sceneStep, travel } from "./flow.ts";
+import {
+  backToHub,
+  deploy,
+  endBattle,
+  leaveResult,
+  openRoute,
+  rest,
+  sceneChoose,
+  sceneNext,
+  sceneStep,
+  sortie,
+  sortieOf,
+  travel,
+} from "./flow.ts";
+import { daysUntilCaught } from "./campaign.ts";
 import { int, seedRng } from "./rng.ts";
 import { RANK_TRAITS } from "../data/roster.ts";
 import type { Slot } from "./types.ts";
@@ -32,14 +46,55 @@ export type CampaignPolicy = {
   heart: "keep" | "drop";
   restAtSpring: boolean;
   lighten: boolean;
+  sorties: number;
 };
 
 export const CAMPAIGN_POLICIES: CampaignPolicy[] = [
-  { name: "突撃", battle: "assault", lane: "north", refugees: 2, mio: true, heart: "keep", restAtSpring: false, lighten: false },
-  { name: "解体", battle: "dismantle", lane: "mixed", refugees: 0, mio: true, heart: "drop", restAtSpring: false, lighten: true },
-  { name: "慎重", battle: "cautious", lane: "south", refugees: 0, mio: false, heart: "drop", restAtSpring: true, lighten: true },
-  { name: "強欲", battle: "greedy", lane: "north", refugees: 2, mio: true, heart: "keep", restAtSpring: false, lighten: false },
-  { name: "読み", battle: "tactician", lane: "mixed", refugees: 1, mio: true, heart: "drop", restAtSpring: false, lighten: true },
+  {
+    name: "突撃",
+    battle: "assault",
+    lane: "north",
+    refugees: 2,
+    mio: true,
+    heart: "keep",
+    restAtSpring: false,
+    lighten: false,
+    sorties: 1,
+  },
+  {
+    name: "解体",
+    battle: "dismantle",
+    lane: "mixed",
+    refugees: 0,
+    mio: true,
+    heart: "drop",
+    restAtSpring: false,
+    lighten: true,
+    sorties: 2,
+  },
+  {
+    name: "慎重",
+    battle: "cautious",
+    lane: "south",
+    refugees: 0,
+    mio: false,
+    heart: "drop",
+    restAtSpring: true,
+    lighten: true,
+    sorties: 0,
+  },
+  { name: "強欲", battle: "greedy", lane: "north", refugees: 2, mio: true, heart: "keep", restAtSpring: false, lighten: false, sorties: 3 },
+  {
+    name: "読み",
+    battle: "tactician",
+    lane: "mixed",
+    refugees: 1,
+    mio: true,
+    heart: "drop",
+    restAtSpring: false,
+    lighten: true,
+    sorties: 1,
+  },
 ];
 
 function chooseIndex(
@@ -64,7 +119,11 @@ function chooseIndex(
   if (id === "night") return p.heart === "keep" ? pick("積んだまま") : pick("捨てる");
   if (id === "spring") return p.restAtSpring ? pick("休む") : pick("発つ");
   if (id === "pass") return pick("読み上げる");
-  return int(rng, labels.filter((l) => l.enabled).length);
+  if (id === "ev_shift") return p.lighten ? pick("落とす") : pick("積み直す", "落とす");
+  if (id === "ev_bell") return p.lighten ? pick("ばらして") : pick("積んだまま");
+  if (id === "ev_stash") return p.lighten ? pick("ばらす") : pick("積んでおく");
+  const enabled = labels.map((l, i) => ({ l, i })).filter((o) => o.l.enabled);
+  return enabled[int(rng, enabled.length)]!.i;
 }
 
 const SLOT_ORDER: Slot[] = ["armR", "armL", "back"];
@@ -167,6 +226,7 @@ export type AutoResult = {
   path: string[];
   uiOps: number;
   sceneLines: number;
+  sceneChars: number;
   choices: number;
   hubVisits: number;
   turns: number;
@@ -177,6 +237,7 @@ export function autoplay(c: Campaign, p: CampaignPolicy, seed: number, maxSteps 
   let steps = 0;
   let uiOps = 0;
   let sceneLines = 0;
+  let sceneChars = 0;
   let choices = 0;
   let hubVisits = 0;
   while (steps++ < maxSteps) {
@@ -189,6 +250,7 @@ export function autoplay(c: Campaign, p: CampaignPolicy, seed: number, maxSteps 
         if (shown.kind === "say") {
           sceneNext(c);
           sceneLines++;
+          sceneChars += shown.t.length;
           uiOps++;
         } else if (shown.kind === "choice") {
           sceneChoose(c, chooseIndex(c, p, shown.options, rng));
@@ -203,6 +265,11 @@ export function autoplay(c: Campaign, p: CampaignPolicy, seed: number, maxSteps 
         uiOps += 6;
         if (p.restAtSpring && c.pilots.sendo && Object.values(c.pilots).some((x) => x.alive && x.injury > 1) && c.day < 4) {
           rest(c);
+          uiOps++;
+          break;
+        }
+        if (sortieOf(c) && Number(c.flags.sorties ?? 0) < p.sorties && daysUntilCaught(c) >= 3) {
+          sortie(c);
           uiOps++;
           break;
         }
@@ -241,6 +308,7 @@ export function autoplay(c: Campaign, p: CampaignPolicy, seed: number, maxSteps 
             path: c.visited,
             uiOps,
             sceneLines,
+            sceneChars,
             choices,
             hubVisits,
             turns: c.stats.turns,
@@ -264,6 +332,7 @@ export function autoplay(c: Campaign, p: CampaignPolicy, seed: number, maxSteps 
             path: c.visited,
             uiOps,
             sceneLines,
+            sceneChars,
             choices,
             hubVisits,
             turns: c.stats.turns,
@@ -294,6 +363,7 @@ export function autoplay(c: Campaign, p: CampaignPolicy, seed: number, maxSteps 
     path: c.visited,
     uiOps,
     sceneLines,
+    sceneChars,
     choices,
     hubVisits,
     turns: c.stats.turns,

@@ -25,7 +25,7 @@ import {
   type Campaign,
   type FrameBuild,
 } from "../../core/campaign.ts";
-import { openRoute, rest } from "../../core/flow.ts";
+import { openRoute, rest, sortie, sortieOf } from "../../core/flow.ts";
 import { SLOTS, SLOT_NAME, type PartState, type Slot } from "../../core/types.ts";
 import { part } from "../../data/parts.ts";
 import { RANK_TRAITS, SPEAKERS, TRAITS } from "../../data/roster.ts";
@@ -499,6 +499,24 @@ export function hubScreen(app: App): Screen {
             },
             "一日休む",
           ),
+          (() => {
+            const so = sortieOf(c);
+            if (!so) return null;
+            return h(
+              "button",
+              {
+                class: "btn sortie",
+                title: `${so.hint}　半日かかり、そのあいだに潮が近づく。`,
+                onclick: () => {
+                  audio.play("call");
+                  sortie(c);
+                  app.sync();
+                },
+              },
+              h("span", null, `寄り道：${so.label}`),
+              h("small", null, `半日　${so.hint}`),
+            );
+          })(),
           h(
             "button",
             {

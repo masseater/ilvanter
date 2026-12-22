@@ -1970,3 +1970,23 @@ ul.plain li {
     max-width: calc(100vw - 500px);
   }
 }
+
+.hub-foot .btn.sortie {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 14px;
+  border-color: var(--ochre);
+  line-height: 1.25;
+}
+
+.hub-foot .btn.sortie small {
+  font-size: 11px;
+  color: var(--ink2);
+  letter-spacing: 0.02em;
+}
+
+.result .pursuit {
+  margin: 4px 0 12px;
+}

@@ -10,6 +10,7 @@ export type RouteNode = {
   days?: number;
   settlement?: boolean;
   secret?: boolean;
+  sortie?: { mission: string; label: string; hint: string };
 };
 
 export const ROUTE: RouteNode[] = [
@@ -33,6 +34,7 @@ export const ROUTE: RouteNode[] = [
     hint: "糧を積み増せる。戦いは無い。",
     next: ["elm", "marsh"],
     scene: "spring",
+    sortie: { mission: "orchard", label: "石の果樹園を漁る", hint: "白化獣がいる。糧と脚が残っている。" },
   },
   {
     id: "oldroad",
@@ -55,6 +57,7 @@ export const ROUTE: RouteNode[] = [
     next: ["ambush", "shrine"],
     scene: "elm",
     settlement: true,
+    sortie: { mission: "mine", label: "廃坑の底を漁る", hint: "野盗が居座っている。資材と銛の腕。" },
   },
   {
     id: "marsh",
@@ -77,7 +80,17 @@ export const ROUTE: RouteNode[] = [
     scene: "ambush",
   },
   { id: "shrine", x: 3, y: 0.72, kind: "ruin", label: "埋もれた祠", hint: "脈打つ何かが眠っている。", next: ["night"], scene: "shrine" },
-  { id: "night", x: 4, y: 0.5, kind: "camp", label: "風除けの窪地", hint: "野営。", next: ["bridge", "cliff"], scene: "night" },
+  {
+    id: "night",
+    x: 4,
+    y: 0.5,
+    kind: "camp",
+    label: "風除けの窪地",
+    hint: "野営。",
+    next: ["bridge", "cliff"],
+    scene: "night",
+    sortie: { mission: "orchard", label: "窪地の奥の果樹園を漁る", hint: "白化獣がいる。糧と脚が残っている。" },
+  },
   {
     id: "bridge",
     x: 5,
@@ -98,6 +111,7 @@ export const ROUTE: RouteNode[] = [
     next: ["pass"],
     scene: "cliff",
     days: 2,
+    sortie: { mission: "train", label: "崖下の列車を漁る", hint: "潮守が見張っている。胴と荷四脚。" },
   },
   { id: "pass", x: 6, y: 0.5, kind: "battle", label: "塩の峠", hint: "森へ抜ける唯一の口。", next: ["forest"], scene: "pass" },
   { id: "forest", x: 7, y: 0.5, kind: "end", label: "塩の森の縁", hint: "第1章の終わり。", next: [], scene: "demo_end" },
