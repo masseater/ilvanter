@@ -13,6 +13,8 @@ export function installDebug(app: App) {
   window.__ilv = {
     app,
     fps: () => app.fps(),
+    tile: (x: number, y: number) => app.debugTile?.(x, y) ?? null,
+    battle: () => (app.c?.stage.t === "battle" ? app.c.stage.battle : null),
     frameTimes: () => [...app.frameTimes],
     stage: () => app.c?.stage.t ?? "title",
     campaign: () => app.c,

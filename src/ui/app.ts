@@ -53,6 +53,7 @@ export class App {
   frameTimes: number[] = [];
   keyCapture: ((code: string) => void) | null = null;
   held = new Set<Action>();
+  debugTile: ((x: number, y: number) => { x: number; y: number }) | null = null;
 
   constructor() {
     let kv: KV;

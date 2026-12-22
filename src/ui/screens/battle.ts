@@ -1144,6 +1144,7 @@ export function battleScreen(app: App): Screen {
     mood: b.units.some((u) => u.ai === "boss") ? "boss" : "battle",
     mount(_app, el) {
       el.className = "battle-screen";
+      app.debugTile = (x, y) => view.center(x, y);
       top = h("header", { class: "bt-top" });
       left = h("aside", { class: "bt-left" });
       right = h("aside", { class: "bt-right" });
