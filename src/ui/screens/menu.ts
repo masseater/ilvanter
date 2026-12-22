@@ -291,6 +291,11 @@ export function settingsPanel(app: App, back: () => void): HTMLElement {
             save();
           },
         ),
+        h(
+          "p",
+          { class: "muted" },
+          "緩いは敵の照準−12、潮が1日0.55。普通は潮が1日0.68。厳しいは敵の一撃＋1、照準＋8、潮が1日0.74、糧は9人で1日1つ。",
+        ),
       ),
       h("div", { class: "keys-col" }, h("h3", null, "キー"), keys),
     ),

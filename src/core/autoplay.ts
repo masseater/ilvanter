@@ -22,6 +22,7 @@ import {
   backToHub,
   deploy,
   endBattle,
+  gather,
   leaveResult,
   openRoute,
   rest,
@@ -32,7 +33,7 @@ import {
   sortieOf,
   travel,
 } from "./flow.ts";
-import { daysUntilCaught } from "./campaign.ts";
+import { consumption, daysUntilCaught, gatherYield } from "./campaign.ts";
 import { int, seedRng } from "./rng.ts";
 import { rankOptions } from "../data/roster.ts";
 import type { Slot } from "./types.ts";
@@ -47,6 +48,7 @@ export type CampaignPolicy = {
   restAtSpring: boolean;
   lighten: boolean;
   sorties: number;
+  forage: number;
 };
 
 export const CAMPAIGN_POLICIES: CampaignPolicy[] = [
@@ -60,6 +62,7 @@ export const CAMPAIGN_POLICIES: CampaignPolicy[] = [
     restAtSpring: false,
     lighten: false,
     sorties: 1,
+    forage: 1.2,
   },
   {
     name: "解体",
@@ -71,6 +74,7 @@ export const CAMPAIGN_POLICIES: CampaignPolicy[] = [
     restAtSpring: false,
     lighten: true,
     sorties: 2,
+    forage: 2,
   },
   {
     name: "慎重",
@@ -82,8 +86,20 @@ export const CAMPAIGN_POLICIES: CampaignPolicy[] = [
     restAtSpring: true,
     lighten: true,
     sorties: 0,
+    forage: 2,
   },
-  { name: "強欲", battle: "greedy", lane: "north", refugees: 2, mio: true, heart: "keep", restAtSpring: false, lighten: false, sorties: 3 },
+  {
+    name: "強欲",
+    battle: "greedy",
+    lane: "north",
+    refugees: 2,
+    mio: true,
+    heart: "keep",
+    restAtSpring: false,
+    lighten: false,
+    sorties: 3,
+    forage: 1.2,
+  },
   {
     name: "読み",
     battle: "tactician",
@@ -94,10 +110,11 @@ export const CAMPAIGN_POLICIES: CampaignPolicy[] = [
     restAtSpring: false,
     lighten: true,
     sorties: 1,
+    forage: 2,
   },
 ];
 
-function chooseIndex(
+export function chooseIndex(
   c: Campaign,
   p: CampaignPolicy,
   labels: { label: string; enabled: boolean }[],
@@ -116,7 +133,7 @@ function chooseIndex(
   if (id === "elm" && labels.some((l) => l.label.includes("連れて")))
     return [pick("断る"), pick("糧を分ける", "断る"), pick("連れて行く")][p.refugees] ?? 0;
   if (id === "elm") return p.mio ? pick("直す", "断る") : pick("断る");
-  if (id === "night") return p.heart === "keep" ? pick("積んだまま") : pick("捨てる");
+  if (id === "night") return p.heart === "keep" && daysUntilCaught(c) >= 2 ? pick("積んだまま") : pick("捨てる");
   if (id === "spring") return p.restAtSpring ? pick("休む") : pick("発つ");
   if (id === "pass") return pick("読み上げる");
   if (id === "ashinn" && labels.some((l) => l.label.includes("糧に換える")))
@@ -135,6 +152,13 @@ function chooseIndex(
   if (id === "ev_stash") return p.lighten ? pick("ばらす") : pick("積んでおく");
   const enabled = labels.map((l, i) => ({ l, i })).filter((o) => o.l.enabled);
   return enabled[int(rng, enabled.length)]!.i;
+}
+
+export function hubChoice(c: Campaign, p: CampaignPolicy): "rest" | "gather" | "sortie" | "route" {
+  if (p.restAtSpring && c.pilots.sendo && Object.values(c.pilots).some((x) => x.alive && x.injury > 1) && c.day < 4) return "rest";
+  if (c.res.provisions < consumption(c) * 3 && gatherYield(c) > consumption(c) && daysUntilCaught(c) - 0.5 >= p.forage) return "gather";
+  if (sortieOf(c) && Number(c.flags.sorties ?? 0) < p.sorties && daysUntilCaught(c) >= 3) return "sortie";
+  return "route";
 }
 
 const SLOT_ORDER: Slot[] = ["armR", "armL", "back"];
@@ -213,7 +237,7 @@ export function autoHub(c: Campaign, p: CampaignPolicy) {
   }
 }
 
-function pickRoute(c: Campaign, p: CampaignPolicy, rng: ReturnType<typeof seedRng>): string | null {
+export function pickRoute(c: Campaign, p: CampaignPolicy, rng: ReturnType<typeof seedRng>): string | null {
   const opts = node(c.node).next.filter((n) => canTravel(c, n));
   if (!opts.length) return null;
   if (opts.length === 1) return opts[0]!;
@@ -273,17 +297,11 @@ export function autoplay(c: Campaign, p: CampaignPolicy, seed: number, maxSteps 
         hubVisits++;
         autoHub(c, p);
         uiOps += 6;
-        if (p.restAtSpring && c.pilots.sendo && Object.values(c.pilots).some((x) => x.alive && x.injury > 1) && c.day < 4) {
-          rest(c);
-          uiOps++;
-          break;
-        }
-        if (sortieOf(c) && Number(c.flags.sorties ?? 0) < p.sorties && daysUntilCaught(c) >= 3) {
-          sortie(c);
-          uiOps++;
-          break;
-        }
-        openRoute(c);
+        const act = hubChoice(c, p);
+        if (act === "rest") rest(c);
+        else if (act === "gather") gather(c);
+        else if (act === "sortie") sortie(c);
+        else openRoute(c);
         uiOps++;
         break;
       }

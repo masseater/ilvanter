@@ -32,6 +32,7 @@ export type ViewModel = {
   pickHi?: Set<string>;
   gateHi?: Set<number>;
   hint?: { x: number; y: number };
+  aims?: { from: string; to: string; strong: boolean }[];
 };
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -554,8 +555,11 @@ export class BattleView {
       }
     }
 
+    if (m.aims?.length) this.drawAims(m);
+
     const order = [...snap.units].filter((u) => u.state === "active").sort((a, z) => a.y - z.y);
     for (const u of order) this.drawUnit(m, u, now);
+    if (m.aims?.length) this.drawAimCounts(m);
 
     if (m.hover && m.hover.x >= 0 && m.hover.y >= 0 && m.hover.x < b.w && m.hover.y < b.h) {
       g.strokeStyle = P.ink;
@@ -801,6 +805,76 @@ export class BattleView {
       g.strokeStyle = P.ochre;
       g.lineWidth = 2;
       inkCircle(g, X, Y, ts * 0.44, p.x + p.y * 5, 0.2);
+    }
+  }
+
+  private unitPos(m: ViewModel, id: string) {
+    return m.pos.get(id) ?? m.snap.units.find((u) => u.id === id && u.state === "active");
+  }
+
+  private drawAims(m: ViewModel) {
+    const g = this.g;
+    const ts = this.ts;
+    for (const a of m.aims ?? []) {
+      const f = this.unitPos(m, a.from);
+      const t = this.unitPos(m, a.to);
+      if (!f || !t) continue;
+      const x1 = (f.x + 0.5) * ts;
+      const y1 = (f.y + 0.5) * ts;
+      const x2 = (t.x + 0.5) * ts;
+      const y2 = (t.y + 0.5) * ts;
+      const d = Math.hypot(x2 - x1, y2 - y1);
+      if (d < 1) continue;
+      const ux = (x2 - x1) / d;
+      const uy = (y2 - y1) / d;
+      const sx = x1 + ux * ts * 0.45;
+      const sy = y1 + uy * ts * 0.45;
+      const ex = x2 - ux * ts * 0.5;
+      const ey = y2 - uy * ts * 0.5;
+      const mx = (sx + ex) / 2 - uy * Math.min(ts * 0.6, d * 0.12);
+      const my = (sy + ey) / 2 + ux * Math.min(ts * 0.6, d * 0.12);
+      g.save();
+      g.strokeStyle = a.strong ? P.red : "rgba(168,57,42,0.55)";
+      g.lineWidth = a.strong ? 2.2 : 1.4;
+      g.setLineDash(a.strong ? [] : [5, 4]);
+      g.beginPath();
+      g.moveTo(sx, sy);
+      g.quadraticCurveTo(mx, my, ex, ey);
+      g.stroke();
+      g.setLineDash([]);
+      const ang = Math.atan2(ey - my, ex - mx);
+      g.fillStyle = g.strokeStyle;
+      g.beginPath();
+      g.moveTo(ex + Math.cos(ang) * 6, ey + Math.sin(ang) * 6);
+      g.lineTo(ex + Math.cos(ang + 2.6) * 7, ey + Math.sin(ang + 2.6) * 7);
+      g.lineTo(ex + Math.cos(ang - 2.6) * 7, ey + Math.sin(ang - 2.6) * 7);
+      g.closePath();
+      g.fill();
+      g.restore();
+    }
+  }
+
+  private drawAimCounts(m: ViewModel) {
+    const g = this.g;
+    const ts = this.ts;
+    const count = new Map<string, number>();
+    for (const a of m.aims ?? []) count.set(a.to, (count.get(a.to) ?? 0) + 1);
+    for (const [id, n] of count) {
+      const p = this.unitPos(m, id);
+      if (!p) continue;
+      const X = (p.x + 0.5) * ts;
+      const Y = (p.y + 0.5) * ts;
+      this.upright(g, X, Y, (tx, ty) => {
+        const bx = tx + ts * 0.3;
+        const by = ty - ts * 0.36;
+        g.fillStyle = P.red;
+        g.fillRect(bx - 11, by - 8, 22, 16);
+        g.fillStyle = "#f3ecd9";
+        g.font = `bold 11px ${MINCHO}`;
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText(`狙${n}`, bx, by + 0.5);
+      });
     }
   }
 

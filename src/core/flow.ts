@@ -3,7 +3,19 @@ import { scene } from "../data/scenes.ts";
 import { mission } from "../data/missions.ts";
 import { planEnemy } from "./ai.ts";
 import { setEnemyPlanner, setMissionLookup } from "./battle.ts";
-import { canTravel, caught, deployable, finishBattle, passDays, startBattle, tidePerDay, travelDays, type Campaign } from "./campaign.ts";
+import {
+  canTravel,
+  caught,
+  deployable,
+  finishBattle,
+  gatherYield,
+  GATHER_TIDE,
+  passDays,
+  startBattle,
+  tidePerDay,
+  travelDays,
+  type Campaign,
+} from "./campaign.ts";
 import { advance, choose, proceed, setScenes, test, type Scene, type Shown } from "./story.ts";
 import { EVENTS } from "../data/events.ts";
 import type { SaveSlot } from "./save.ts";
@@ -54,6 +66,17 @@ export function sortie(c: Campaign) {
   c.journal.push({ day: c.day, text: `半日を使って、${s.label.replace("を漁る", "")}へ寄り道した。` });
   if (gameOverCheck(c)) return;
   c.stage = { t: "deploy", mission: s.mission, after: null };
+}
+
+export function gather(c: Campaign): number {
+  const got = gatherYield(c);
+  if (c.stage.t !== "hub" || got <= 0) return 0;
+  c.flags[`gathered_${c.node}`] = true;
+  c.res.provisions += got;
+  c.tide += tidePerDay(c) * GATHER_TIDE;
+  c.journal.push({ day: c.day, text: `半日を使い、皆で辺りを歩いて糧を${got}集めた。` });
+  gameOverCheck(c);
+  return got;
 }
 
 export function gameOverCheck(c: Campaign): boolean {

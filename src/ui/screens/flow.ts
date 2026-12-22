@@ -1,6 +1,7 @@
 import { audio } from "../../audio/audio.ts";
 import {
   canTravel,
+  echoOf,
   crewRepair,
   fmtDays,
   deployable,
@@ -15,6 +16,7 @@ import {
   fieldMission,
   travelDays,
   type Campaign,
+  type FrameBuild,
 } from "../../core/campaign.ts";
 import { backToHub, deploy, leaveResult, travel } from "../../core/flow.ts";
 import { readHead, readSave } from "../../core/save.ts";
@@ -108,7 +110,7 @@ export function routeScreen(app: App): Screen {
     const opts = options();
     if (!id && app.narrow) {
       side.replaceChildren(
-        h("p", { class: "muted" }, "黄の輪の場所を押すと、日数と潮の差が出る。"),
+        h("p", { class: "muted" }, "黄の輪の場所を押すと、日数と潮の差が出る。上の白は潮、斜線は明日の潮。"),
         h(
           "button",
           {
@@ -270,6 +272,7 @@ export function routeScreen(app: App): Screen {
       });
       el.append(hit, topEl, side);
       renderSide();
+      app.debugRoute = (id) => ({ ...pos(node(id)), ...mapBox() });
     },
     frame(now) {
       const g = app.ctx2d();
@@ -319,8 +322,7 @@ export function routeScreen(app: App): Screen {
       g.fillStyle = P.ink2;
       g.font = `13px ${GOTHIC}`;
       g.textAlign = "left";
-      if (app.narrow) g.fillText("潮　斜線は明日の潮", 12, Math.max(tx, nextTx) + 18);
-      else g.fillText("潮　斜線は明日の潮", Math.min(app.w - 500, nextTx - 150), 108);
+      if (!app.narrow) g.fillText("潮　斜線は明日の潮", Math.min(app.w - 500, nextTx - 150), 108);
 
       const opts = options();
       for (const n of ROUTE) {
@@ -690,7 +692,7 @@ export function resultScreen(app: App): Screen {
                 ? h(
                     "p",
                     { class: "muted recovered" },
-                    `回収班が倒れた殻から${r.recovered.join("、")}を引き揚げた。どれも壊れて戻るので、使うには甲板で資材を払って直す。`,
+                    `回収班が倒れた殻から${r.recovered.join("、")}を引き揚げた。どれも壊れて戻る。付けておけば甲板員が1日に${crewRepair(c)}ずつ継ぐ。資材を払えば今すぐ直る。`,
                   )
                 : null,
             ),
@@ -763,15 +765,17 @@ export function demoEndScreen(app: App): Screen {
   if (!c.flags.cleared_recorded) {
     c.flags.cleared_recorded = true;
     app.meta.cleared++;
+    app.meta.echo = echoOf(c);
     app.meta.bestDays = app.meta.bestDays === null ? c.day : Math.min(app.meta.bestDays, c.day);
     const ending = c.flags.pass_failed ? "shellless" : c.flags.saved_eda ? "eda" : c.flags.serpent_down ? "serpent" : "escape";
     if (!app.meta.endings.includes(ending)) app.meta.endings.push(ending);
     app.persistMeta();
   }
-  const named: Record<string, string> = { roku: "ロク", eda: "エダ", refugees: "ニレの人々" };
-  const saved = Object.keys(c.flags)
-    .filter((k) => k.startsWith("saved_") && c.flags[k] && named[k.slice(6)])
-    .map((k) => named[k.slice(6)]!);
+  const saved = [...(c.rescued ?? [])];
+  if (c.relics.includes("sleepers")) saved.push("石の行列の三人（眠ったまま）");
+  const savedCount = (c.rescued ?? []).reduce((a, n) => a + (Number(/（(\d+)人）/.exec(n)?.[1]) || 1), 0);
+  const fell = (f: FrameBuild) => !!c.flags[`left_${f.id}`];
+  const gone = (f: FrameBuild) => fell(f) && !partByUid(c, f.slots.core);
   const lostPilots = Object.values(c.pilots)
     .filter((p) => !p.alive)
     .map((p) => p.name);
@@ -784,7 +788,7 @@ export function demoEndScreen(app: App): Screen {
           "section",
           { class: "end-card" },
           h("p", { class: "kicker" }, "第一章　渡り"),
-          h("h1", null, c.flags.pass_failed ? "了　殻を失った渡り" : "了"),
+          h("h1", null, "了", c.flags.pass_failed ? h("span", { class: "sub" }, "殻を失った渡り") : null),
           c.flags.pass_failed
             ? h("p", { class: "reason" }, "塩の峠で殻を一機も連れ帰れなかった。母脚は越えたが、守る殻の無い渡りになった。")
             : null,
@@ -800,23 +804,23 @@ export function demoEndScreen(app: App): Screen {
               "dd",
               null,
               c.frames
-                .filter((f) => !c.flags[`left_${f.id}`])
-                .map((f) => (operable(c, f) ? f.name : `${f.name}（動かない）`))
+                .filter((f) => !gone(f))
+                .map((f) => (fell(f) ? `${f.name}（峠で倒れ、部位だけ引き揚げた）` : operable(c, f) ? f.name : `${f.name}（動かない）`))
                 .join("、") || "なし",
             ),
-            c.frames.some((f) => c.flags[`left_${f.id}`]) ? h("dt", null, "峠に残した殻") : null,
-            c.frames.some((f) => c.flags[`left_${f.id}`])
+            c.frames.some(gone) ? h("dt", null, "峠に残した殻") : null,
+            c.frames.some(gone)
               ? h(
                   "dd",
                   null,
                   c.frames
-                    .filter((f) => c.flags[`left_${f.id}`])
+                    .filter(gone)
                     .map((f) => f.name)
                     .join("、"),
                 )
               : null,
-            h("dt", null, "連れてきた人"),
-            h("dd", null, saved.join("、") || "なし"),
+            h("dt", null, savedCount ? `救って連れてきた人（${savedCount}人）` : "救って連れてきた人"),
+            h("dd", { class: "saved" }, saved.join("、") || "なし"),
             h("dt", null, "失った乗り手"),
             h("dd", null, lostPilots.join("、") || "なし"),
             h("dt", null, "殻の心臓"),
@@ -837,8 +841,8 @@ export function demoEndScreen(app: App): Screen {
             "p",
             { class: "note" },
             c.cycle < 2
-              ? "二周目では、南の旧道が開く。前の渡りで見たものが、少しだけ違う道を見せる。"
-              : "旧道を通った渡りは、エダの迷いを知っている。",
+              ? "二周目では南の旧道が開く。この渡りで救った人と、峠の越え方が、次の朝を少し変える。"
+              : "この渡りで救った人と、峠の越え方が、次の朝を少し変える。",
           ),
           h(
             "div",

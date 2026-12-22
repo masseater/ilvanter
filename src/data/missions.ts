@@ -47,7 +47,7 @@ const list: MissionDef[] = [
       { x: 8, y: 2, label: "取り残された作業員", items: [{ kind: "person", id: "roku", name: "作業員ロク" }] },
       { x: 10, y: 6, label: "前哨の糧庫", items: [{ kind: "supply", what: "provisions", amount: 9 }] },
       { x: 11, y: 3, label: "見張り塔の長銃の腕", items: [{ kind: "part", def: "arm_rifle", hp: 4 }] },
-      { x: 5, y: 7, label: "作業小屋の工具箱", items: [{ kind: "supply", what: "scrap", amount: 6 }] },
+      { x: 5, y: 7, label: "作業小屋の工具箱", items: [{ kind: "supply", what: "scrap", amount: 6, tag: "took_toolbox" }] },
       { x: 12, y: 5, label: "前哨の資材置き場", items: [{ kind: "supply", what: "scrap", amount: 9 }] },
       { x: 12, y: 0, label: "取り残された見張り", items: [{ kind: "person", id: "isa", name: "見張りのイサ" }] },
       { x: 9, y: 8, label: "据え付けの盾の腕", items: [{ kind: "part", def: "arm_shield", hp: 6 }] },
@@ -282,7 +282,7 @@ const list: MissionDef[] = [
     pickups: [
       { x: 7, y: 3, label: "沈んだ箱", items: [{ kind: "supply", what: "provisions", amount: 9 }] },
       { x: 2, y: 7, label: "測潮器の残骸", items: [{ kind: "part", def: "back_gauge", hp: 3 }] },
-      { x: 10, y: 4, label: "沼の小屋の老人", items: [{ kind: "person", id: "rojin", name: "沼守りのゲン" }] },
+      { x: 10, y: 4, label: "沼の小屋の老人", items: [{ kind: "person", id: "rojin", name: "沼守りのヨシ" }] },
       { x: 3, y: 1, label: "流れ着いた箱", items: [{ kind: "supply", what: "provisions", amount: 12 }] },
       { x: 11, y: 8, label: "沈みかけた胴", items: [{ kind: "part", def: "core_raider", hp: 6 }] },
       {

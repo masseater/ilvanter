@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vite-plus/test";
 import { CAMPAIGN_POLICIES, autoplay } from "../src/core/autoplay.ts";
 import { retreatOnFoot } from "../src/core/ai.ts";
-import { apply, createBattle, downUnit, pressTide, setRecordEvents, tideForecast, tidePlan } from "../src/core/battle.ts";
-import { newCampaign, type Campaign } from "../src/core/campaign.ts";
+import { GATE_HP, apply, createBattle, downUnit, pressTide, setRecordEvents, tideForecast, tidePlan } from "../src/core/battle.ts";
+import { ECHO_GATE_HP, newCampaign, startBattle, type Campaign } from "../src/core/campaign.ts";
 import { autosaveSlots, doomed, endBattle, leaveResult, rest } from "../src/core/flow.ts";
 import { readSave, writeSave, type KV } from "../src/core/save.ts";
 import { MISSIONS } from "../src/data/missions.ts";
@@ -225,8 +225,86 @@ describe("野営の出来事は夜ごとに起きる", () => {
       c.day = 6;
       c.stage = { t: "hub" };
       rest(c);
-      if (c.stage.t === "scene" && c.stage.id.startsWith("ev_")) fired++;
+      const st = c.stage as Campaign["stage"];
+      if (st.t === "scene" && st.id.startsWith("ev_")) fired++;
     }
     expect(fired).toBeGreaterThan(0);
+  });
+});
+
+describe("僚機の升を通って歩ける", () => {
+  test("最短の道が僚機の升を通るとき、行き先まで歩き、行動は1つだけ減る", () => {
+    for (const m of Object.values(MISSIONS)) {
+      const b = battleOf(m, 3);
+      const [a, c] = b.units.filter((u) => u.side === "ally" && u.state === "active");
+      if (!a || !c) continue;
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const nx = a.x + dx;
+        const ny = a.y + dy;
+        const fx = a.x + 2 * dx;
+        const fy = a.y + 2 * dy;
+        if (fx < 0 || fy < 0 || fx >= b.w || fy >= b.h) continue;
+        const probe = structuredClone(b);
+        const pa = probe.units.find((u) => u.id === a.id)!;
+        const pc = probe.units.find((u) => u.id === c.id)!;
+        pc.x = nx;
+        pc.y = ny;
+        const before = pa.ap;
+        const err = apply(probe, { t: "move", unit: pa.id, x: fx, y: fy });
+        if (err) continue;
+        expect([m.id, pa.x, pa.y, pa.ap]).toEqual([m.id, fx, fy, before - 1]);
+        return;
+      }
+    }
+    throw new Error("試せる配置が無かった");
+  });
+});
+
+describe("二周目は前の渡りで変わる", () => {
+  const passBattle = (c: Campaign) => {
+    const chosen = c.frames.filter((f) => f.pilot).map((f) => f.id);
+    return startBattle(c, "pass", chosen);
+  };
+  const boss = (b: Battle) => b.units.find((u) => u.ai === "boss")!;
+  test("前の周で角を折ったなら、白蛇の角は継いだ角になって固い", () => {
+    const b = passBattle(newCampaign(5, "normal", 2, { rescued: [], horn: true, shellless: false }));
+    expect(boss(b).parts.back).toMatchObject({ def: "back_horn_mended", hp: part("back_horn_mended").armor });
+    expect(part("back_horn_mended").armor).toBeGreaterThan(part("back_horn").armor);
+    expect(b.gate!.every((i) => b.pillarHp[i] === GATE_HP)).toBe(true);
+  });
+  test("前の周で門から抜けたなら、門が厚い", () => {
+    const b = passBattle(newCampaign(5, "normal", 2, { rescued: [], horn: false, shellless: false }));
+    expect(boss(b).parts.back!.def).toBe("back_horn");
+    expect(b.gate!.every((i) => b.pillarHp[i] === ECHO_GATE_HP)).toBe(true);
+  });
+  test("一周目は前の周の記録を使わない", () => {
+    const c = newCampaign(5, "normal", 1, { rescued: ["潮見のオト"], horn: true, shellless: false });
+    expect([c.flags.echo_horn, c.flags.echo_oto]).toEqual([undefined, undefined]);
+  });
+  test("前の周で救った潮見のオトは、前哨で待っていて最初から乗る", () => {
+    let a: Campaign | null = null;
+    let n: Campaign | null = null;
+    const ca = newCampaign(5, "normal", 2, { rescued: ["潮見のオト"], horn: false, shellless: false });
+    const cn = newCampaign(5, "normal", 2, { rescued: [], horn: false, shellless: false });
+    for (const [c, set] of [
+      [ca, (x: Campaign) => (a = x)],
+      [cn, (x: Campaign) => (n = x)],
+    ] as const) {
+      try {
+        autoplay(c, CAMPAIGN_POLICIES[4]!, 5, 4000, (cc) => {
+          if (cc.stage.t === "hub") throw new Error("hub");
+        });
+      } catch {}
+      set(c);
+    }
+    expect(a!.rescued ?? []).toContain("潮見のオト");
+    expect(a!.flags.knows_pressure).toBe(true);
+    expect(n!.rescued ?? []).not.toContain("潮見のオト");
+    expect(a!.res.people).toBe(n!.res.people + 1);
   });
 });

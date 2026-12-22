@@ -55,7 +55,7 @@ export const SPEAKERS: Record<string, { name: string; mark: string }> = {
   matsu: { name: "宿場のマツ", mark: "松" },
   kaya: { name: "堰守のカヤ", mark: "萱" },
   oto: { name: "潮見のオト", mark: "音" },
-  isa: { name: "塩守のイサ", mark: "塩" },
+  yachi: { name: "塩守のヤチ", mark: "塩" },
   sui: { name: "寺守のスイ", mark: "翠" },
   gen: { name: "坑夫のゲン", mark: "玄" },
   voice: { name: "", mark: "" },

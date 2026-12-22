@@ -33,7 +33,8 @@ export function titleScreen(app: App): Screen {
           act: () => app.load("auto"),
         });
       list.push({ label: "初めから", note: "第一章　渡り", act: () => app.newGame(1) });
-      if (app.meta.cleared > 0) list.push({ label: "二周目を始める", note: "南の旧道が開く", act: () => app.newGame(2) });
+      if (app.meta.cleared > 0)
+        list.push({ label: "二周目を始める", note: "南の旧道が開き、前の渡りが次の朝を変える", act: () => app.newGame(2) });
       list.push({
         label: "記録を読む",
         act: () => {

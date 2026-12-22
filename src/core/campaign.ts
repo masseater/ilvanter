@@ -1,10 +1,10 @@
 import { part } from "../data/parts.ts";
 import { PILOTS, START_FRAMES } from "../data/roster.ts";
 import { PASS_GATHER_DAY, ROUTE, node } from "../data/route.ts";
-import { RELIC_NAME, createBattle, pressTide, tidePlan, type AllyInput, type TidePlan } from "./battle.ts";
+import { GATE_HP, RELIC_NAME, createBattle, pressTide, tidePlan, type AllyInput, type TidePlan } from "./battle.ts";
 import { mission } from "../data/missions.ts";
 import { seedRng, type RngState } from "./rng.ts";
-import type { Battle, Difficulty, Pilot, Slot } from "./types.ts";
+import type { Battle, Difficulty, MissionDef, Pilot, Slot } from "./types.ts";
 import { SLOTS } from "./types.ts";
 
 export type PartInst = { uid: string; def: string; hp: number };
@@ -76,13 +76,27 @@ export type Campaign = {
   difficulty: Difficulty;
   cycle: number;
   pendingRank: string[];
+  rescued?: string[];
 };
+
+export function rescue(c: Campaign, name: string) {
+  const list = (c.rescued ??= []);
+  if (!list.includes(name)) list.push(name);
+}
 
 export const HOLD_BASE = 30;
 export const CREW_REPAIR = 3;
 export const crewRepair = (c: Campaign) => CREW_REPAIR + Number(c.flags.crew ?? 0);
 
-export function newCampaign(seed: number, difficulty: Difficulty, cycle: number): Campaign {
+export type Echo = { rescued: string[]; horn: boolean; shellless: boolean };
+
+export const ECHO_GATE_HP = GATE_HP + 4;
+
+export function echoOf(c: Campaign): Echo {
+  return { rescued: [...(c.rescued ?? [])], horn: !!c.flags.horn_broken, shellless: !!c.flags.pass_failed };
+}
+
+export function newCampaign(seed: number, difficulty: Difficulty, cycle: number, echo?: Echo | null): Campaign {
   const c: Campaign = {
     version: 1,
     seed,
@@ -115,6 +129,12 @@ export function newCampaign(seed: number, difficulty: Difficulty, cycle: number)
     c.frames.push({ id: t.id, name: t.name, slots, pilot: pilotsFor[i] ?? null });
   });
   addPart(c, "arm_hook");
+  if (cycle > 1 && echo) {
+    if (echo.horn) c.flags.echo_horn = true;
+    else if (!echo.shellless) c.flags.echo_gate = true;
+    if (echo.rescued.includes("潮見のオト")) c.flags.echo_oto = true;
+    if (echo.rescued.some((n) => n.startsWith("ニレの集落"))) c.flags.echo_elm = true;
+  }
   return c;
 }
 
@@ -195,7 +215,7 @@ export function tidePressure(c: Campaign): number {
 }
 
 export function tidePerDay(c: Campaign): number {
-  const base = c.difficulty === "easy" ? 0.55 : c.difficulty === "hard" ? 0.8 : 0.68;
+  const base = c.difficulty === "easy" ? 0.55 : c.difficulty === "hard" ? 0.74 : 0.68;
   return base + tidePressure(c);
 }
 
@@ -210,7 +230,7 @@ export function travelDays(c: Campaign, to: string): number {
 }
 
 export function consumption(c: Campaign): number {
-  return Math.ceil(c.res.people / (c.flags.ration ? 13 : 10));
+  return Math.ceil(c.res.people / ((c.flags.ration ? 13 : 10) - (c.difficulty === "hard" ? 1 : 0)));
 }
 
 export function daysUntilCaught(c: Campaign): number {
@@ -279,6 +299,15 @@ export function passDays(c: Campaign, days: number): string[] {
   return notes;
 }
 
+const FORAGE: Record<string, number> = { water: 0.35, village: 0.3, camp: 0.25, ruin: 0.2, battle: 0.2, hazard: 0.1, end: 0.1 };
+
+export const GATHER_TIDE = 0.5;
+
+export function gatherYield(c: Campaign): number {
+  if (c.flags[`gathered_${c.node}`]) return 0;
+  return Math.floor(c.res.people * (FORAGE[node(c.node).kind] ?? 0.2));
+}
+
 export function caught(c: Campaign): boolean {
   return c.tide >= node(c.node).x;
 }
@@ -318,7 +347,12 @@ export function startBattle(c: Campaign, missionId: string, chosen: string[]): B
   const seed = (c.seed * 31 + c.stats.battles * 7919 + c.day) >>> 0;
   c.stats.battles++;
   const b = createBattle(m, allies, c.pilots, seed, c.difficulty);
-  if (c.flags.eda_hesitates) for (const u of b.units) if (u.ai === "boss" && u.parts.back) u.parts.back.hp = 2;
+  for (const u of b.units) {
+    if (u.ai !== "boss" || !u.parts.back) continue;
+    if (c.flags.echo_horn) u.parts.back = { ...u.parts.back, def: "back_horn_mended", hp: part("back_horn_mended").armor };
+    if (c.flags.eda_hesitates) u.parts.back.hp = 2;
+  }
+  if (c.flags.echo_gate) for (const i of b.gate ?? []) b.pillarHp[i] = ECHO_GATE_HP;
   pressTide(b, battlePress(c, missionId));
   return b;
 }
@@ -354,6 +388,7 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
         }
       }
       for (const cg of u.cargo) {
+        if (cg.tag) c.flags[cg.tag] = true;
         switch (cg.kind) {
           case "part": {
             const existing = cg.uid ? partByUid(c, cg.uid) : undefined;
@@ -376,6 +411,7 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
             break;
           case "person":
             c.flags[`saved_${cg.id}`] = true;
+            rescue(c, cg.name);
             if (u.pilotId) c.flags[`rescuer_${cg.id}`] = u.pilotId;
             if (cg.id !== "eda" && cg.id !== "nana") c.res.people += 1;
             brought.push(cg.name);
@@ -442,7 +478,11 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
     xp.push({ pilot: p.id, gain, rankUp });
   }
   if (b.mission === "pass")
-    for (const u of b.units) if (u.side === "ally" && !u.foot && u.frameId && u.state !== "out") c.flags[`left_${u.frameId}`] = true;
+    for (const u of b.units)
+      if (u.side === "ally" && !u.foot && u.frameId && u.state !== "out") {
+        c.flags[`left_${u.frameId}`] = true;
+        c.flags[`fell_pass_${u.name}`] = true;
+      }
   if (b.units.some((u) => u.ai === "boss" && u.state === "down")) c.flags.serpent_down = true;
   if (b.units.some((u) => u.ai === "boss" && u.parts.back && u.parts.back.hp <= 0)) c.flags.horn_broken = true;
   c.stats.actions += b.stats.actions;
@@ -462,7 +502,11 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
   if (pu.raiders) {
     const food = Math.min(c.res.provisions, pu.raiders * PURSUIT_FOOD);
     c.res.provisions -= food;
-    pursuit.push(`残した野盗${pu.raiders}人が後をつけ、夜のうちに糧を${food}盗んだ`);
+    pursuit.push(
+      food > 0
+        ? `残した野盗${pu.raiders}人が後をつけ、夜のうちに糧を${food}盗んだ`
+        : `残した野盗${pu.raiders}人が後をつけてきたが、盗む糧はもう無かった`,
+    );
   }
   const report: MissionReport = {
     mission: b.mission,

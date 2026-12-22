@@ -23,11 +23,12 @@ import {
   spareParts,
   tidePerDay,
   crewRepair,
+  gatherYield,
   tidePressure,
   type Campaign,
   type FrameBuild,
 } from "../../core/campaign.ts";
-import { openRoute, rest, sortie, sortieOf } from "../../core/flow.ts";
+import { gather, openRoute, rest, sortie, sortieOf } from "../../core/flow.ts";
 import { SLOTS, SLOT_NAME, type PartState, type Slot } from "../../core/types.ts";
 import { part } from "../../data/parts.ts";
 import { SPEAKERS, TRAITS, rankOptions } from "../../data/roster.ts";
@@ -443,18 +444,6 @@ export function hubScreen(app: App): Screen {
           h("h2", null, `${p.name}　位${p.rank}`),
           h("p", null, "身につける技をひとつ選ぶ。"),
           h(
-            "button",
-            {
-              class: "btn",
-              onclick: () => {
-                rankLater = true;
-                tab = "crew";
-                redraw();
-              },
-            },
-            "後で選ぶ（乗り手の頁で選べる）",
-          ),
-          h(
             "div",
             { class: "rank-opts" },
             opts.map((t) =>
@@ -472,6 +461,18 @@ export function hubScreen(app: App): Screen {
                 h("span", null, TRAITS[t].desc),
               ),
             ),
+          ),
+          h(
+            "button",
+            {
+              class: "btn rank-later",
+              onclick: () => {
+                rankLater = true;
+                tab = "crew";
+                redraw();
+              },
+            },
+            "後で選ぶ（乗り手の頁で選べる）",
           ),
         ),
       ),
@@ -539,6 +540,26 @@ export function hubScreen(app: App): Screen {
             },
             "一日休む",
           ),
+          (() => {
+            const got = gatherYield(c);
+            if (got <= 0) return null;
+            return h(
+              "button",
+              {
+                class: "btn sortie",
+                title: `半日かけて、${c.res.people}人で辺りから糧を集める。そのあいだに潮が近づく。この場所では一度だけ。`,
+                onclick: () => {
+                  audio.play("pickup");
+                  const n = gather(c);
+                  if (c.stage.t !== "hub") return app.sync();
+                  app.toast(`糧を${n}集めた。潮が半日ぶん近づいた。`);
+                  redraw();
+                },
+              },
+              h("span", null, "糧を集める"),
+              h("small", null, `半日　糧+${got}　潮が近づく`),
+            );
+          })(),
           (() => {
             const so = sortieOf(c);
             if (!so) return null;
