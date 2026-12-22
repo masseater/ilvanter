@@ -1,0 +1,35 @@
+# ブラウザでの通しと計測
+
+ヘッドレスの Chromium で、ビルド済みのゲームを `node e2e/full.ts` が操作した結果。自動操作の各手順のあと実際の画面を組み直して描くので、画面の組み立てで起きる例外もここで拾う。
+
+## 5つの方針で開始から終わりまで
+
+| 方針 | 種 | 結末 | 日数 | 戦闘 | 経路 |
+|---|---|---|---|---|---|
+| 突撃 | 11 | 終幕まで到達 | 8 | 5 | start→quarry→elm→ambush→night→bridge→pass→forest |
+| 突撃 | 23 | 終幕まで到達 | 8 | 5 | start→quarry→elm→ambush→night→bridge→pass→forest |
+| 解体 | 11 | 終幕まで到達 | 9 | 5 | start→quarry→marsh→ambush→night→cliff→pass→forest |
+| 解体 | 23 | 終幕まで到達 | 9 | 5 | start→quarry→marsh→ambush→night→cliff→pass→forest |
+| 慎重 | 11 | 敗北（潮が母脚に追いついた。七番渡りは白い石になった。） | 8 | 3 | start→spring→marsh→shrine→night→cliff |
+| 慎重 | 23 | 終幕まで到達 | 10 | 4 | start→spring→marsh→shrine→night→cliff→pass→forest |
+| 強欲 | 11 | 終幕まで到達 | 8 | 5 | start→quarry→elm→ambush→night→bridge→pass→forest |
+| 強欲 | 23 | 終幕まで到達 | 8 | 5 | start→quarry→elm→ambush→night→bridge→pass→forest |
+| 読み | 11 | 終幕まで到達 | 9 | 5 | start→quarry→marsh→ambush→night→cliff→pass→forest |
+| 読み | 23 | 終幕まで到達 | 9 | 5 | start→quarry→marsh→ambush→night→cliff→pass→forest |
+
+## 記録と再開
+
+母脚で記録し、ページを読み込み直してから記録を読んだ。遊んだ時間の計（読み込み後も進み続ける）を除いた状態の文字列 1377 文字を比べた。結果: **一致**。
+戦闘の途中で記録し、同じく読み込み直した。戦闘の盤面、潮、各機の部位と積荷を含む 7302 文字の結果: **一致**。
+
+## 描画の速さ
+
+沼の戦闘画面（敵と潮と拾い物が最も多い場面の1つ）でマウスを動かし続けた直近 240 フレーム。1440×900。平均 16.7ms（60.0fps）、95パーセンタイル 16.7ms。
+
+これはヘッドレスの Chromium での値で、人の手で遊んだ実機の計測ではない。実機での計測は未計測。
+
+ここまで10回の通しと4回の読み込みを1つのページで続けた後の JS ヒープ使用量: 9.5MB。
+
+## コンソール
+
+エラーも警告も出なかった。
