@@ -1,7 +1,7 @@
 import { part } from "../data/parts.ts";
 import { PILOTS, START_FRAMES } from "../data/roster.ts";
-import { ROUTE, node } from "../data/route.ts";
-import { createBattle, makeEnemy, type AllyInput } from "./battle.ts";
+import { PASS_GATHER_DAY, ROUTE, node } from "../data/route.ts";
+import { RELIC_NAME, createBattle, makeEnemy, pressTide, type AllyInput } from "./battle.ts";
 import { mission } from "../data/missions.ts";
 import { seedRng, type RngState } from "./rng.ts";
 import type { Battle, Difficulty, Pilot, Slot } from "./types.ts";
@@ -172,11 +172,18 @@ export function frameStats(c: Campaign, f: FrameBuild) {
 
 export function holdWeight(c: Campaign): number {
   const spare = spareParts(c).reduce((a, p) => a + part(p.def).weight, 0);
-  return spare + Math.ceil(c.res.provisions / 10) + Math.ceil(c.res.scrap / 10) + (c.relics.includes("heart") ? 6 : 0);
+  return (
+    spare +
+    Math.ceil(c.res.provisions / 10) +
+    Math.ceil(c.res.scrap / 10) +
+    (c.relics.includes("heart") ? 6 : 0) +
+    (c.relics.includes("sleepers") ? 6 : 0) +
+    (c.relics.includes("seeds") ? 4 : 0)
+  );
 }
 
 export function holdCapacity(c: Campaign): number {
-  return HOLD_BASE + (c.relics.includes("heart") ? 14 : 0);
+  return HOLD_BASE + (c.relics.includes("heart") ? 14 : 0) + (c.relics.includes("joint") ? 8 : 0);
 }
 
 export function shellWeight(c: Campaign): number {
@@ -209,6 +216,15 @@ export function consumption(c: Campaign): number {
 export function daysUntilCaught(c: Campaign): number {
   const x = node(c.node).x;
   return Math.max(0, (x - c.tide) / tidePerDay(c));
+}
+
+export function tidePress(c: Campaign): number {
+  const m = daysUntilCaught(c);
+  return m >= 3.5 ? 0 : Math.min(4, Math.ceil((3.5 - m) * 2));
+}
+
+export function passKeepers(c: Campaign): number {
+  return Math.max(0, Math.min(2, c.day - PASS_GATHER_DAY) - (c.flags.pass_scouted ? 1 : 0));
 }
 
 export function fmtDays(d: number): string {
@@ -285,6 +301,16 @@ export function startBattle(c: Campaign, missionId: string, chosen: string[]): B
   const b = createBattle(m, allies, c.pilots, seed, c.difficulty);
   if (c.flags.eda_hesitates) for (const u of b.units) if (u.ai === "boss" && u.parts.back) u.parts.back.hp = 2;
   if (missionId === "hollow" && c.relics.includes("heart")) makeEnemy(b, "keeper", 14, 1);
+  pressTide(b, tidePress(c));
+  if (missionId === "pass") {
+    const spots = [
+      [3, 2],
+      [3, 6],
+    ] as const;
+    for (let i = 0; i < passKeepers(c); i++) makeEnemy(b, "keeper", spots[i]![0], spots[i]![1]);
+  }
+  if (missionId === "pass" && c.relics.includes("chart"))
+    b.units = b.units.filter((u) => !(u.side === "enemy" && u.ai === "keeper" && u.x === 6 && u.y === 2));
   return b;
 }
 
@@ -337,7 +363,7 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
           case "relic":
             if (!c.relics.includes(cg.id)) c.relics.push(cg.id);
             c.flags[`got_${cg.id}`] = true;
-            brought.push(cg.id === "heart" ? "殻の心臓" : cg.id === "letter" ? "エダの手紙" : "遺物");
+            brought.push(RELIC_NAME[cg.id] ?? "遺物");
             break;
           case "person":
             c.flags[`saved_${cg.id}`] = true;

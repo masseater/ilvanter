@@ -9,7 +9,9 @@ import {
   holdCapacity,
   holdWeight,
   partByUid,
+  passKeepers,
   tidePerDay,
+  tidePress,
   travelDays,
   type Campaign,
 } from "../../core/campaign.ts";
@@ -48,7 +50,7 @@ export function routeScreen(app: App): Screen {
   let side: HTMLElement;
   let topEl: HTMLElement;
   const X0 = -2.2;
-  const X1 = 7.4;
+  const X1 = Math.max(...ROUTE.map((n) => n.x)) + 0.4;
   const UNIT = 92;
   const NX0 = Math.min(c.tide, node(c.node).x) - 0.55;
   let scrollY = -1;
@@ -351,10 +353,11 @@ export function routeScreen(app: App): Screen {
         g.fillText(KIND_MARK[n.kind], p.x, p.y + 1);
         g.font = `${focus ? "bold " : ""}14px ${MINCHO}`;
         const lw = g.measureText(n.label).width + 10;
+        const ly = !app.narrow && n.x % 2 === 1 ? p.y - 36 : p.y + 36;
         g.fillStyle = "rgba(232,225,204,0.92)";
-        g.fillRect(p.x - lw / 2, p.y + 27, lw, 19);
+        g.fillRect(p.x - lw / 2, ly - 9, lw, 19);
         g.fillStyle = swallowed ? P.tideEdge : P.ink;
-        g.fillText(n.label, p.x, p.y + 36);
+        g.fillText(n.label, p.x, ly);
         if (here) {
           g.strokeStyle = P.red;
           g.lineWidth = 2.5;
@@ -534,6 +537,11 @@ export function deployScreen(app: App): Screen {
   };
   const enemyCount = new Map<string, number>();
   for (const e of m.enemies) enemyCount.set(e.type, (enemyCount.get(e.type) ?? 0) + 1);
+  const gathered = mid === "pass" ? passKeepers(c) : 0;
+  if (gathered) enemyCount.set("keeper", (enemyCount.get("keeper") ?? 0) + gathered);
+  if (mid === "pass" && c.relics.includes("chart")) enemyCount.set("keeper", (enemyCount.get("keeper") ?? 1) - 1);
+  const press = tidePress(c);
+  const westExit = m.extract === "west";
   return {
     mood: "hub",
     mount(_app, el) {
@@ -568,7 +576,7 @@ export function deployScreen(app: App): Screen {
             h("span", null, "● 出る位置"),
             h("span", { class: "red" }, "× 敵"),
             h("span", { class: "ochre" }, "□ 荷"),
-            h("span", { class: "red" }, "左端の破線　離脱"),
+            h("span", { class: "red" }, westExit ? "左端の破線　離脱" : "朱の破線　離脱"),
             h("span", null, "右の白　潮"),
           ),
           h(
@@ -578,6 +586,11 @@ export function deployScreen(app: App): Screen {
             [...enemyCount.entries()].map(([k, n]) => `${ENEMIES[k]?.name ?? k}×${n}`).join("、"),
             m.reinforcements?.length ? "　ほかに後から来るものがいる" : "",
           ),
+          gathered ? h("p", { class: "red" }, `峠に着くのが遅れた。西の口に潮守が${gathered}体多く立っている。`) : null,
+          mid === "pass" && c.relics.includes("chart")
+            ? h("p", { class: "muted" }, "峠の見取り図で、潮守の1体を避ける道が分かっている。")
+            : null,
+          press ? h("p", { class: "red" }, `潮が母脚の背後まで来ている。この戦場の潮は${press}升近くから始まる。`) : null,
         ),
         h(
           "section",

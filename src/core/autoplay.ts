@@ -119,6 +119,17 @@ function chooseIndex(
   if (id === "night") return p.heart === "keep" ? pick("積んだまま") : pick("捨てる");
   if (id === "spring") return p.restAtSpring ? pick("休む") : pick("発つ");
   if (id === "pass") return pick("読み上げる");
+  if (id === "ashinn" && labels.some((l) => l.label.includes("糧に換える")))
+    return p.lighten ? pick("予備の部位", "資材10", "何も") : pick("何も");
+  if (id === "ashinn") return p.heart === "keep" ? pick("殻ごと") : pick("クヌギだけ");
+  if (id === "lighthouse") return p.lighten ? pick("オト") : pick("測潮器", "オト");
+  if (id === "procession") return p.heart === "keep" ? pick("三人") : pick("地図");
+  if (id === "wreck") return p.battle === "cautious" ? pick("関わらず") : p.lighten ? pick("部位だけ") : pick("追い払い");
+  if (id === "temple") return p.heart === "keep" ? pick("種の箱") : p.battle === "cautious" ? pick("休む") : pick("断って");
+  if (id === "saltpan") return p.battle === "cautious" ? pick("塩湯") : p.lighten ? pick("道を聞く", "塩漬け") : pick("塩漬け", "道を聞く");
+  if (id === "eve" && labels.some((l) => l.label.includes("斥候") || l.label.includes("夜通し")))
+    return p.battle === "cautious" ? pick("休ませる") : p.battle === "tactician" ? pick("斥候", "夜通し") : pick("夜通し");
+  if (id === "eve") return p.heart === "keep" ? pick("積んだまま") : pick("置いていく", "寝かせて", "積んだまま");
   if (id === "ev_shift") return p.lighten ? pick("落とす") : pick("積み直す", "落とす");
   if (id === "ev_bell") return p.lighten ? pick("ばらして") : pick("積んだまま");
   if (id === "ev_stash") return p.lighten ? pick("ばらす") : pick("積んでおく");

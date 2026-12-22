@@ -311,6 +311,104 @@ export const EVENTS: DeckEvent[] = [
     ],
   },
   {
+    id: "ev_whitehand",
+    bg: "camp",
+    when: { all: [{ visited: "night" }, { alive: "haru" }] },
+    weight: 5,
+    steps: [
+      { s: N, t: "焚き火の向こうで、ハルが手袋を外さずに食べている。" },
+      { s: "sayo", t: "ハル、手を見せて。……指先が白い。潮に触れたのね。" },
+      { s: "haru", t: "窪地で、落ちた子を拾ったとき。痛くないよ。まだ動く。" },
+      { s: "jin", t: "塩湯で洗えば止まる。糧を煮詰めて湯を作る。放っておけば、指から石になる。" },
+      {
+        choice: [
+          {
+            label: "塩湯で洗う（糧−4）",
+            if: { provisions: 4 },
+            then: [
+              { do: { give: { provisions: -4 }, set: { haru_cured: true }, journal: "ハルの白くなった指を塩湯で洗った。" } },
+              { s: "haru", t: "……あったかい。ありがとう。" },
+            ],
+          },
+          {
+            label: "峠を越えるまで待たせる",
+            then: [
+              { do: { set: { haru_white: true }, journal: "ハルの白い指を、峠の向こうまで待たせることにした。" } },
+              { s: "haru", t: "大丈夫。殻の操縦桿は握れるから。" },
+            ],
+          },
+        ],
+      },
+      { end: "hub" },
+    ],
+  },
+  {
+    id: "ev_leavers",
+    bg: "camp",
+    when: { any: [{ visited: "ashinn" }, { visited: "weir" }] },
+    weight: 5,
+    steps: [
+      { s: N, t: "夜明け前、甲板の端で何人かが荷をまとめている。" },
+      { s: "sayo", t: "四人。峠は越えられないって。ここに残って、潮が来る前に南へ逃げるそうよ。" },
+      { s: "jin", t: "四人減れば、糧は保つ。四人残れば、峠の向こうで畑を耕す手になる。" },
+      {
+        choice: [
+          {
+            label: "行かせる（人−4。糧を3持たせる）",
+            then: [
+              {
+                do: {
+                  give: { people: -4, provisions: -3 },
+                  set: { let_leavers: true },
+                  journal: "峠を怖れた四人を、糧を持たせて降ろした。",
+                },
+              },
+              { s: "sayo", t: "……元気で。潮より先に、南へ。" },
+            ],
+          },
+          {
+            label: "引き止める（配給を戻す。糧−5）",
+            if: { provisions: 5 },
+            then: [
+              { do: { give: { provisions: -5 }, set: { kept_leavers: true }, journal: "降りようとした四人を引き止め、配給を戻した。" } },
+              { s: "sayo", t: "糧の箱を開けて見せたら、黙って荷をほどいたわ。" },
+            ],
+          },
+        ],
+      },
+      { end: "hub" },
+    ],
+  },
+  {
+    id: "ev_serpent",
+    bg: "camp",
+    when: { all: [{ day: 9 }, { not: { flag: "heard_serpent" } }] },
+    weight: 4,
+    steps: [
+      { s: "jin", t: "眠れんのか。……白蛇の話をしてやろう。前の渡りが峠で見たものだ。" },
+      { s: "jin", t: "白蛇は角で潮を呼ぶ。角を折れば、潮はしばらく呼ばれない。だが角は頭の上だ。脚を止めんと届かん。" },
+      {
+        choice: [
+          {
+            label: "先導に最後まで聞かせる（先導の経験＋2。甲板員も聞き入り、今夜は部位が直らない）",
+            then: [
+              {
+                do: {
+                  xp: { pilot: "sendo", n: 2 },
+                  set: { heard_serpent: true, no_repair_tonight: true },
+                  journal: "ジンから白蛇の話を聞いた。",
+                },
+              },
+              { s: "jin", t: "脚から崩せ。角はそれからだ。……覚えたか。" },
+            ],
+          },
+          { label: "眠らせる", then: [{ do: { set: { heard_serpent: true } } }, { s: "jin", t: "そうだな。明日も歩く。" }] },
+        ],
+      },
+      { end: "hub" },
+    ],
+  },
+  {
     id: "ev_sou",
     bg: "camp",
     when: { all: [{ alive: "sou" }, { day: 4 }] },
