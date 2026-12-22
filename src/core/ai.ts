@@ -10,6 +10,10 @@ import {
   hitInfo,
   intact,
   load,
+  mendGate,
+  setTerrain,
+  gateTargets,
+  gateClosed,
   moveRange,
   onExtract,
   reachable,
@@ -150,7 +154,7 @@ function allyAttackValue(b: Battle, policy: AllyPolicy) {
   return (_a: Unit, t: Unit, s: Slot, chance: number, dmg: number) => {
     let v = killValue(t, s, dmg);
     if (policy === "tactician" || policy === "dismantle") {
-      if (s === "back" && part(t.parts.back!.def).tideCall) v += 14;
+      if (s === "back" && part(t.parts.back!.def).tideCall) v += gateClosed(b) ? 24 : 14;
       if (s === "armL" && part(t.parts.armL!.def).shield) v += 3;
       if ((s === "armL" || s === "armR") && t.parts[s]!.hp <= dmg) v += part(t.parts[s]!.def).weapon?.dmg ?? 0;
       if (s === "legs" && t.parts.legs!.hp <= dmg) v += 3;
@@ -177,21 +181,34 @@ function choosePickup(b: Battle, u: Unit, items: Cargo[], loot: number): number[
   return out;
 }
 
-const exitFields = new WeakMap<Battle, { wall: number; dist: Float64Array }>();
-export function exitDist(b: Battle, x: number, y: number): number {
+const exitFields = new WeakMap<Battle, { rev: number; shell: Float64Array; foot: Float64Array; open: Float64Array }>();
+const GATE_COST = 4;
+
+function fields(b: Battle) {
   let e = exitFields.get(b);
-  if (!e || e.wall !== b.tide.lastWall) {
-    e = { wall: b.tide.lastWall, dist: exitField(b) };
+  const rev = (b.rev ?? 0) * 1000 + b.tide.lastWall;
+  if (!e || e.rev !== rev) {
+    e = { rev, shell: exitField(b, false, true), foot: exitField(b, true, true), open: exitField(b, false, false) };
     exitFields.set(b, e);
   }
-  return e.dist[idx(b, x, y)]!;
+  return e;
 }
 
-function exitField(b: Battle): Float64Array {
+export function exitDist(b: Battle, x: number, y: number, foot = false): number {
+  const e = fields(b);
+  return (foot ? e.foot : e.shell)[idx(b, x, y)]!;
+}
+
+function openPathDist(b: Battle, x: number, y: number): number {
+  return fields(b).open[idx(b, x, y)]!;
+}
+
+function exitField(b: Battle, foot: boolean, throughGate: boolean): Float64Array {
   const dist = new Float64Array(b.w * b.h).fill(999);
+  const passable = (i: number) => !IMPASSABLE[b.terrain[i]!] || (throughGate && b.terrain[i] === "gate");
   const open: number[] = [];
   b.extract.forEach((v, i) => {
-    if (v && !IMPASSABLE[b.terrain[i]!]) {
+    if (v && passable(i)) {
       dist[i] = 0;
       open.push(i);
     }
@@ -202,13 +219,13 @@ function exitField(b: Battle): Float64Array {
     const cx = cur % b.w;
     const cy = Math.floor(cur / b.w);
     const ch = b.height[cur]!;
-    const enter = COST[b.terrain[cur]!];
+    const enter = COST[b.terrain[cur]!] + (!foot && b.terrain[cur] === "gate" ? GATE_COST : 0);
     for (const [dx, dy] of DIRS4) {
       const nx = cx + dx;
       const ny = cy + dy;
       if (!inside(b, nx, ny)) continue;
       const ni = idx(b, nx, ny);
-      if (IMPASSABLE[b.terrain[ni]!]) continue;
+      if (!passable(ni)) continue;
       const dh = ch - b.height[ni]!;
       if (Math.abs(dh) > 1) continue;
       const nd = dist[cur]! + enter + (dh > 0 ? 1 : 0);
@@ -247,7 +264,7 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
     return stepToward(
       b,
       u,
-      (x, y) => exitDist(b, x, y) * 10,
+      (x, y) => exitDist(b, x, y, true) * 10,
       (x, y) => (x >= forecasts[0]![y]! ? 500 : 0),
     );
   }
@@ -300,6 +317,8 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
   }
 
   const attack = bestAttack(b, u, pr.pref, allyAttackValue(b, policy));
+  const brk = gateClosed(b) && openPathDist(b, u.x, u.y) > exitDist(b, u.x, u.y) + 6 ? bestBreak(b, u) : null;
+  if (brk && (retreat || !attack || attack.ev < 1.2)) return brk;
   if (!retreat && attack && attack.ev > 1.2 && !(margin <= pr.margin + 1 && u.ap === 2)) return attack.cmd;
 
   const pickNear = b.pickups.find((p) => adjacentOrSame(u.x, u.y, p.x, p.y));
@@ -358,6 +377,17 @@ export function planAlly(b: Battle, u: Unit, policy: AllyPolicy): Command | null
   return null;
 }
 
+function bestBreak(b: Battle, u: Unit): Command | null {
+  let best: { v: number; cmd: Command } | null = null;
+  for (const { slot, w } of weapons(u))
+    for (const g of gateTargets(b, u, slot)) {
+      const hp = Math.max(1, b.pillarHp[idx(b, g.x, g.y)]!);
+      const v = (Math.min(w.dmg, hp) / hp) * 10 + (w.dmg >= hp ? 5 : 0) - Math.abs(g.y - u.y) * 0.5;
+      if (!best || v > best.v) best = { v, cmd: { t: "breakGate", unit: u.id, weapon: slot, x: g.x, y: g.y } };
+    }
+  return best?.cmd ?? null;
+}
+
 export function runAllyTurn(b: Battle, policy: AllyPolicy) {
   let guard = 0;
   for (const u of b.units) {
@@ -387,9 +417,10 @@ function enemyAttackValue(_a: Unit, t: Unit, s: Slot, chance: number, dmg: numbe
   return (chance / 100) * v;
 }
 
-function bossAbilities(b: Battle, u: Unit) {
+function bossAbilities(b: Battle, u: Unit): boolean {
   const allies = active(b, "ally");
-  if (!allies.length) return;
+  if (!allies.length) return false;
+  let rang = false;
   if (intact(u, "back") && part(u.parts.back!.def).tideCall && b.turn - b.tide.lastCall >= 3) {
     const rows = [...new Set(allies.flatMap((a) => [a.y - 1, a.y, a.y + 1]))].filter((r) => r >= 0 && r < b.h);
     rows.sort((r1, r2) => Math.min(...allies.map((a) => Math.abs(a.y - r1))) - Math.min(...allies.map((a) => Math.abs(a.y - r2))));
@@ -398,6 +429,18 @@ function bossAbilities(b: Battle, u: Unit) {
     b.tide.lastCall = b.turn;
     emit(b, { t: "call", rows: chosen });
     b.log.push({ turn: b.turn, text: "白蛇が角を鳴らし、潮を招いた。印の列は次の番の終わりに2列進む。", tone: "warn" });
+    rang = true;
+  }
+  if ((b.gate ?? []).length) {
+    if (b.turn - Math.max(0, b.tide.lastWall) < 4 || !intact(u, "back")) return rang;
+    const cells = mendGate(b);
+    if (cells.length) {
+      b.tide.lastWall = b.turn;
+      emit(b, { t: "wall", cells });
+      b.log.push({ turn: b.turn, text: "白蛇が角を鳴らした。崩れた塩の門が、また白く立ち上がった。", tone: "warn" });
+      rang = true;
+    }
+    return rang;
   }
   if (b.turn - b.tide.lastWall >= 4) {
     const target = allies.reduce((a, c) => (cheb(u.x, u.y, c.x, c.y) < cheb(u.x, u.y, a.x, a.y) ? c : a), allies[0]!);
@@ -417,7 +460,7 @@ function bossAbilities(b: Battle, u: Unit) {
     }
     if (cells.length) {
       for (const c of cells) {
-        b.terrain[idx(b, c.x, c.y)] = "pillar";
+        setTerrain(b, idx(b, c.x, c.y), "pillar");
         b.pillarHp[idx(b, c.x, c.y)] = 6;
       }
       b.tide.lastWall = b.turn;
@@ -425,6 +468,7 @@ function bossAbilities(b: Battle, u: Unit) {
       b.log.push({ turn: b.turn, text: "白蛇が塩の柱を立てた。", tone: "warn" });
     }
   }
+  return rang;
 }
 
 function edgeDistance(b: Battle, x: number, y: number) {
@@ -432,7 +476,7 @@ function edgeDistance(b: Battle, x: number, y: number) {
 }
 
 export function planEnemy(b: Battle, u: Unit) {
-  if (u.ai === "boss") bossAbilities(b, u);
+  if (u.ai === "boss" && bossAbilities(b, u) && (b.gate ?? []).length) return;
   let guard = 0;
   while (u.state === "active" && u.ap > 0 && b.phase !== "ended" && guard++ < 6) {
     const cmd = chooseEnemyCommand(b, u);

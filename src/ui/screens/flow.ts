@@ -12,11 +12,13 @@ import {
   passKeepers,
   tidePerDay,
   battlePress,
+  fieldMission,
   travelDays,
   type Campaign,
 } from "../../core/campaign.ts";
 import { backToHub, deploy, leaveResult, travel } from "../../core/flow.ts";
 import { readHead, readSave } from "../../core/save.ts";
+import type { MissionDef } from "../../core/types.ts";
 import { tidePlanNote } from "../../core/battle.ts";
 import { mission } from "../../data/missions.ts";
 import { ENEMIES, part } from "../../data/parts.ts";
@@ -42,6 +44,25 @@ function arrivalMargin(c: Campaign, to: string) {
   const days = travelDays(c, to);
   const tideAfter = c.tide + days * tidePerDay(c);
   return { days, margin: (node(to).x - tideAfter) / tidePerDay(c) };
+}
+
+function aheadMargin(c: Campaign, to: string): number | null {
+  const n = node(to);
+  const rate = tidePerDay(c);
+  const first = travelDays(c, to);
+  const outs = n.next.filter((x) => !node(x).secret || c.cycle >= 2);
+  if (!outs.length) return null;
+  return Math.max(...outs.map((x) => (node(x).x - c.tide) / rate - first - (node(x).days ?? 1)));
+}
+
+function routeTags(c: Campaign, id: string): string {
+  const n = node(id);
+  const fight = n.kind === "battle" || ["quarry", "shrine", "oldroad"].includes(n.id);
+  const tags = [fight ? "戦いあり" : "戦いなし"];
+  if (n.sortie) tags.push("寄り道あり");
+  const ahead = aheadMargin(c, id);
+  if (ahead !== null) tags.push(ahead < 0 ? "その先で潮に追いつかれる" : `その先、潮まで最大${fmtDays(ahead)}日`);
+  return tags.join("　");
 }
 
 export function routeScreen(app: App): Screen {
@@ -123,6 +144,7 @@ export function routeScreen(app: App): Screen {
               },
               h("b", null, n.label),
               h("small", null, margin < 0 ? `${days}日　着く前に潮に追いつかれる` : `${days}日　着いた時、潮まであと${fmtDays(margin)}日`),
+              h("small", { class: "tags" }, routeTags(c, o)),
             );
           }),
         ),
@@ -159,6 +181,8 @@ export function routeScreen(app: App): Screen {
               h("dd", null, `${c.res.provisions} → ${Math.max(0, c.res.provisions - days * Math.ceil(c.res.people / 10))}`),
               h("dt", null, "着いた時の潮"),
               h("dd", { class: margin <= 1 ? "bad" : "" }, margin < 0 ? "追いつかれる" : `あと${fmtDays(margin)}日`),
+              h("dt", null, "その先"),
+              h("dd", null, routeTags(c, id)),
             )
           : h("p", { class: "muted" }, id === c.node ? "今いる場所" : c.visited.includes(id) ? "通ってきた場所" : "ここからは行けない"),
         m && reachable ? h("p", { class: "note" }, "戦いがある。") : null,
@@ -370,8 +394,6 @@ export function routeScreen(app: App): Screen {
       g.font = `14px ${MINCHO}`;
       g.textAlign = "left";
       if (app.narrow) {
-        g.textAlign = "center";
-        g.fillText("↓ 西　塩の森", app.w / 2, tideX(X1) + 6);
         const { top, bottom } = mapBox();
         const ms = maxScroll();
         if (ms > 0) {
@@ -399,8 +421,7 @@ export function routeScreen(app: App): Screen {
   };
 }
 
-function drawMissionPreview(cv: HTMLCanvasElement, missionId: string, maxW = 420, shift = 0) {
-  const m = mission(missionId);
+function drawMissionPreview(cv: HTMLCanvasElement, m: MissionDef, maxW = 420, shift = 0) {
   const w = m.map[0]!.length;
   const hh = m.map.length;
   const ts = Math.floor(Math.min(maxW / w, 260 / hh));
@@ -434,6 +455,11 @@ function drawMissionPreview(cv: HTMLCanvasElement, missionId: string, maxW = 420
       } else if (ch === "P") {
         g.fillStyle = P.tideEdge;
         g.fillRect(X + ts * 0.25, Y + ts * 0.15, ts * 0.5, ts * 0.7);
+      } else if (ch === "G") {
+        g.fillStyle = P.tide;
+        g.fillRect(X + ts * 0.1, Y, ts * 0.8, ts);
+        g.strokeStyle = P.tideEdge;
+        g.strokeRect(X + ts * 0.1, Y, ts * 0.8, ts);
       } else if (ch === "=") {
         g.fillStyle = "rgba(92,81,68,0.3)";
         g.fillRect(X, Y, ts, ts);
@@ -536,11 +562,10 @@ export function deployScreen(app: App): Screen {
     );
     go.disabled = chosen.size === 0;
   };
+  const field = fieldMission(c, mid);
   const enemyCount = new Map<string, number>();
-  for (const e of m.enemies) enemyCount.set(e.type, (enemyCount.get(e.type) ?? 0) + 1);
+  for (const e of field.enemies) enemyCount.set(e.type, (enemyCount.get(e.type) ?? 0) + 1);
   const gathered = mid === "pass" ? passKeepers(c) : 0;
-  if (gathered) enemyCount.set("keeper", (enemyCount.get("keeper") ?? 0) + gathered);
-  if (mid === "pass" && c.relics.includes("chart")) enemyCount.set("keeper", (enemyCount.get("keeper") ?? 1) - 1);
   const press = battlePress(c, mid);
   const pressNote = tidePlanNote(press);
   const westExit = m.extract === "west";
@@ -549,7 +574,7 @@ export function deployScreen(app: App): Screen {
     mount(_app, el) {
       el.className = "deploy-screen";
       const cv = document.createElement("canvas");
-      drawMissionPreview(cv, mid, Math.min(420, app.w - 32), press.shift);
+      drawMissionPreview(cv, field, Math.min(420, app.w - 32), press.shift);
       list = h("div", { class: "deploy-list" });
       go = h(
         "button",
@@ -580,6 +605,7 @@ export function deployScreen(app: App): Screen {
             h("span", { class: "ochre" }, "□ 荷"),
             h("span", { class: "red" }, westExit ? "左端の破線　離脱" : "朱の破線　離脱"),
             h("span", null, "右の白　潮"),
+            m.map.some((r) => r.includes("G")) ? h("span", null, "左の白い列　塩の門") : null,
           ),
           h(
             "p",
@@ -770,7 +796,25 @@ export function demoEndScreen(app: App): Screen {
             h("dt", null, "母脚に残った人"),
             h("dd", null, `${c.res.people}人`),
             h("dt", null, "殻"),
-            h("dd", null, c.frames.map((f) => (operable(c, f) ? f.name : `${f.name}（動かない）`)).join("、") || "なし"),
+            h(
+              "dd",
+              null,
+              c.frames
+                .filter((f) => !c.flags[`left_${f.id}`])
+                .map((f) => (operable(c, f) ? f.name : `${f.name}（動かない）`))
+                .join("、") || "なし",
+            ),
+            c.frames.some((f) => c.flags[`left_${f.id}`]) ? h("dt", null, "峠に残した殻") : null,
+            c.frames.some((f) => c.flags[`left_${f.id}`])
+              ? h(
+                  "dd",
+                  null,
+                  c.frames
+                    .filter((f) => c.flags[`left_${f.id}`])
+                    .map((f) => f.name)
+                    .join("、"),
+                )
+              : null,
             h("dt", null, "連れてきた人"),
             h("dd", null, saved.join("、") || "なし"),
             h("dt", null, "失った乗り手"),

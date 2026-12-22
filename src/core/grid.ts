@@ -21,6 +21,7 @@ export const BLOCKS: Record<Terrain, boolean> = {
   water: false,
   deck: false,
   deep: false,
+  gate: true,
 };
 export const IMPASSABLE: Record<Terrain, boolean> = {
   plain: false,
@@ -31,9 +32,10 @@ export const IMPASSABLE: Record<Terrain, boolean> = {
   water: false,
   deck: false,
   deep: true,
+  gate: true,
 };
-export const COST: Record<Terrain, number> = { plain: 1, scrub: 1, rubble: 2, rock: 99, pillar: 99, water: 2, deck: 1, deep: 99 };
-export const COVER: Record<Terrain, number> = { plain: 0, scrub: 1, rubble: 1, rock: 2, pillar: 2, water: 0, deck: 0, deep: 0 };
+export const COST: Record<Terrain, number> = { plain: 1, scrub: 1, rubble: 2, rock: 99, pillar: 99, water: 2, deck: 1, deep: 99, gate: 2 };
+export const COVER: Record<Terrain, number> = { plain: 0, scrub: 1, rubble: 1, rock: 2, pillar: 2, water: 0, deck: 0, deep: 0, gate: 2 };
 
 export function terrainAt(b: Battle, x: number, y: number): Terrain {
   return b.terrain[idx(b, x, y)]!;

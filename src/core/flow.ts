@@ -14,11 +14,12 @@ const EVENT_BY_ID = new Map<string, Scene>(EVENTS.map((e) => [e.id, e]));
 setScenes((id) => EVENT_BY_ID.get(id) ?? scene(id));
 
 export function pickEvent(c: Campaign): string | null {
-  if (c.flags.ev_day === c.day) return null;
+  if (c.day <= 1 || Number(c.flags.ev_nights ?? 0) <= 0) return null;
   const ok = EVENTS.filter((e) => !c.flags[`seen_${e.id}`] && test(c, e.when));
   if (!ok.length) return null;
   const total = ok.reduce((a, e) => a + e.weight, 0);
-  let r = ((((c.seed ^ (c.day * 2654435761)) >>> 0) % 1000) / 1000) * total;
+  const seen = Object.keys(c.flags).filter((k) => k.startsWith("seen_ev_")).length;
+  let r = ((((c.seed ^ (c.day * 2654435761) ^ (seen * 40503)) >>> 0) % 1000) / 1000) * total;
   for (const e of ok) {
     r -= e.weight;
     if (r < 0) return e.id;
@@ -27,9 +28,9 @@ export function pickEvent(c: Campaign): string | null {
 }
 
 function toHub(c: Campaign) {
-  const ev = c.day > 1 ? pickEvent(c) : null;
+  const ev = pickEvent(c);
   if (ev) {
-    c.flags.ev_day = c.day;
+    c.flags.ev_nights = Number(c.flags.ev_nights) - 1;
     c.flags[`seen_${ev}`] = true;
     c.stage = { t: "scene", id: ev, pc: 0 };
   } else c.stage = { t: "hub" };
@@ -80,7 +81,6 @@ export function sceneStep(c: Campaign): Shown {
   else if (shown.kind === "end") {
     if (shown.to === "demoEnd") c.stage = { t: "demoEnd" };
     else if (shown.to === "route") c.stage = { t: "route" };
-    else if (st.id.startsWith("ev_")) c.stage = { t: "hub" };
     else toHub(c);
   }
   return shown;
@@ -141,7 +141,9 @@ export function backToHub(c: Campaign) {
 
 export function travel(c: Campaign, to: string): string[] {
   if (c.stage.t !== "route" || !canTravel(c, to)) return [];
-  const notes = passDays(c, travelDays(c, to));
+  const days = travelDays(c, to);
+  const notes = passDays(c, days);
+  c.flags.ev_nights = days;
   c.node = to;
   c.visited.push(to);
   if (gameOverCheck(c)) return notes;
@@ -155,7 +157,9 @@ export function rest(c: Campaign): string[] {
   if (c.stage.t !== "hub") return [];
   const notes = passDays(c, 1);
   c.journal.push({ day: c.day, text: "一日休んだ。" });
-  gameOverCheck(c);
+  if (gameOverCheck(c)) return notes;
+  c.flags.ev_nights = 1;
+  toHub(c);
   return notes;
 }
 

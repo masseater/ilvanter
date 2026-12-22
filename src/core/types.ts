@@ -51,7 +51,7 @@ export type Pilot = {
 
 export type AiKind = "raider" | "beast" | "keeper" | "boss" | "guard";
 
-export type Terrain = "plain" | "scrub" | "rubble" | "rock" | "pillar" | "water" | "deck" | "deep";
+export type Terrain = "plain" | "scrub" | "rubble" | "rock" | "pillar" | "water" | "deck" | "deep" | "gate";
 
 export type PartState = { def: string; hp: number; uid?: string };
 
@@ -158,6 +158,7 @@ export type BattleEvent =
   | { t: "tide"; before: number[]; after: number[] }
   | { t: "call"; rows: number[] }
   | { t: "wall"; cells: { x: number; y: number }[] }
+  | { t: "gate"; unit?: string; cells: { x: number; y: number }[]; dmg: number; fell: boolean }
   | { t: "spawn"; unit: string }
   | { t: "phase"; phase: Phase }
   | { t: "overwatch"; unit: string }
@@ -178,6 +179,9 @@ export type Battle = {
   terrain: Terrain[];
   height: number[];
   pillarHp: number[];
+  gate?: number[];
+  gateFell?: Record<number, number>;
+  rev?: number;
   extract: boolean[];
   units: Unit[];
   pickups: Pickup[];

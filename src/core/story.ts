@@ -26,6 +26,7 @@ export type Cond =
   | { provisions: number }
   | { heavy: number }
   | { spare: true }
+  | { hasPart: string }
   | { damaged: true }
   | { all: Cond[] }
   | { any: Cond[] };
@@ -47,6 +48,7 @@ export type Effect = {
   xp?: { pilot: string; n: number };
   relic?: string;
   sellSpares?: number;
+  wearSpares?: number;
   heal?: boolean;
 };
 
@@ -118,6 +120,7 @@ export function test(c: Campaign, cond: Cond): boolean {
   if ("provisions" in cond) return c.res.provisions >= cond.provisions;
   if ("heavy" in cond) return holdWeight(c) >= holdCapacity(c) * cond.heavy;
   if ("spare" in cond) return spareParts(c).length > 0;
+  if ("hasPart" in cond) return c.parts.some((p) => p.def === cond.hasPart);
   if ("damaged" in cond) {
     const m = mountedUids(c);
     return c.parts.some((p) => m.has(p.uid) && p.hp > 0 && p.hp < part(p.def).armor);
@@ -166,6 +169,11 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
     const hurt = Object.values(c.pilots).filter((p) => p.alive && p.injury > 0);
     for (const p of hurt) p.injury = 0;
     if (hurt.length) notes.push(`${hurt.map((p) => p.name).join("、")}の傷が癒えた`);
+  }
+  if (e.wearSpares) {
+    const worn = spareParts(c).filter((sp) => sp.hp > 1);
+    for (const sp of worn) sp.hp = Math.max(1, sp.hp - e.wearSpares);
+    if (worn.length) notes.push(`予備の部位${worn.length}つの装甲が${e.wearSpares}減った`);
   }
   if (e.sellSpares) {
     const spares = spareParts(c);

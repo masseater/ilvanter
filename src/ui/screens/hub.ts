@@ -93,6 +93,7 @@ export function hubScreen(app: App): Screen {
   let main: HTMLElement;
   let topEl: HTMLElement;
   let root: HTMLElement;
+  let rankLater = false;
   const bg = c.node === "start" ? "outpost" : sceneBg(node(c.node).scene || "opening");
 
   const redraw = () => {
@@ -368,6 +369,21 @@ export function hubScreen(app: App): Screen {
             "div",
             null,
             h("h3", null, p.name, h("small", null, `　位${p.rank}`)),
+            c.pendingRank.includes(p.id) && rankLater
+              ? h(
+                  "button",
+                  {
+                    class: "btn primary",
+                    onclick: () => {
+                      c.pendingRank.splice(c.pendingRank.indexOf(p.id), 1);
+                      c.pendingRank.unshift(p.id);
+                      rankLater = false;
+                      redraw();
+                    },
+                  },
+                  "位が上がった。技を選ぶ",
+                )
+              : null,
             h(
               "p",
               null,
@@ -402,6 +418,7 @@ export function hubScreen(app: App): Screen {
 
   const rankDialog = () => {
     root.querySelector(".rank-dlg")?.remove();
+    if (rankLater) return;
     const id = c.pendingRank[0];
     if (!id) return;
     const p = c.pilots[id];
@@ -425,6 +442,18 @@ export function hubScreen(app: App): Screen {
           h("p", { class: "kicker" }, "位が上がった"),
           h("h2", null, `${p.name}　位${p.rank}`),
           h("p", null, "身につける技をひとつ選ぶ。"),
+          h(
+            "button",
+            {
+              class: "btn",
+              onclick: () => {
+                rankLater = true;
+                tab = "crew";
+                redraw();
+              },
+            },
+            "後で選ぶ（乗り手の頁で選べる）",
+          ),
           h(
             "div",
             { class: "rank-opts" },

@@ -26,6 +26,7 @@ const TERRAIN_CHAR: Record<string, Terrain> = {
   "~": "water",
   "=": "deck",
   w: "deep",
+  G: "gate",
 };
 
 export type Command =
@@ -38,6 +39,7 @@ export type Command =
   | { t: "overwatch"; unit: string }
   | { t: "mend"; unit: string; target: string; slot: Slot }
   | { t: "carry"; unit: string; target: string }
+  | { t: "breakGate"; unit: string; weapon: Slot; x: number; y: number }
   | { t: "endTurn" };
 
 export const RELIC_NAME: Record<string, string> = {
@@ -156,7 +158,7 @@ export function reachable(b: Battle, u: Unit, mp = moveRange(b, u)): Reach {
       const ny = cy + dy;
       if (!inside(b, nx, ny)) continue;
       const t = terrainAt(b, nx, ny);
-      if (IMPASSABLE[t]) continue;
+      if (IMPASSABLE[t] && !(t === "gate" && u.foot)) continue;
       if (!walksInTide(u) && isStone(b, nx, ny)) continue;
       const dh = heightAt(b, nx, ny) - heightAt(b, cx, cy);
       if (Math.abs(dh) > 1) continue;
@@ -318,6 +320,76 @@ export function tidePlanNote(plan: TidePlan): string | null {
   return `母脚の背後まで潮が来ている。この戦場の潮は${parts.join("。")}。`;
 }
 
+export const GATE_HP = 6;
+
+export function setTerrain(b: Battle, i: number, t: Terrain) {
+  b.terrain[i] = t;
+  b.rev = (b.rev ?? 0) + 1;
+}
+
+export function gateTargets(b: Battle, u: Unit, weaponSlot: Slot): { x: number; y: number }[] {
+  const w = weaponAt(u, weaponSlot);
+  if (!w || u.ap < 1 || u.foot || (w.heavy && u.moved) || w.pull) return [];
+  const out: { x: number; y: number }[] = [];
+  for (const i of b.gate ?? []) {
+    if (b.terrain[i] !== "gate") continue;
+    const x = i % b.w;
+    const y = Math.floor(i / b.w);
+    const d = cheb(u.x, u.y, x, y);
+    if (d < w.min || d > w.max) continue;
+    if (!lineOfSight(b, u.x, u.y, x, y)) continue;
+    out.push({ x, y });
+  }
+  return out;
+}
+
+export function gateWeapons(b: Battle, u: Unit) {
+  return weapons(u).filter((w) => gateTargets(b, u, w.slot).length > 0);
+}
+
+export function gateMendTurn(b: Battle): number | null {
+  if (!b.gate?.length || !b.units.some((u) => u.ai === "boss" && u.state === "active" && intact(u, "back"))) return null;
+  const broken = b.gate.filter((i) => b.terrain[i] !== "gate");
+  if (!broken.length) return null;
+  const first = Math.min(...broken.map((i) => (b.gateFell?.[i] ?? 0) + 1));
+  return Math.max(b.turn, Math.max(0, b.tide.lastWall) + 4, first);
+}
+
+export function gateClosed(b: Battle): boolean {
+  return (b.gate ?? []).some((i) => b.terrain[i] === "gate");
+}
+
+function openGate(b: Battle, felled: boolean) {
+  const cells: { x: number; y: number }[] = [];
+  for (const i of b.gate ?? []) {
+    if (b.terrain[i] !== "gate") continue;
+    setTerrain(b, i, "rubble");
+    b.pillarHp[i] = 0;
+    cells.push({ x: i % b.w, y: Math.floor(i / b.w) });
+  }
+  if (!cells.length) return;
+  emit(b, { t: "gate", cells, dmg: 0, fell: true });
+  log(
+    b,
+    felled ? "白蛇が膝を折った。西の口の塩の門が、音を立てて崩れ落ちた。" : "角が折れた。西の口の塩の門が、音を立てて崩れ落ちた。",
+    "hit",
+  );
+}
+
+export function mendGate(b: Battle): { x: number; y: number }[] {
+  const cells: { x: number; y: number }[] = [];
+  for (const i of b.gate ?? []) {
+    if (b.terrain[i] === "gate" || (b.gateFell?.[i] ?? -1) >= b.turn) continue;
+    const x = i % b.w;
+    const y = Math.floor(i / b.w);
+    if (unitAt(b, x, y) || b.pickups.some((p) => p.x === x && p.y === y)) continue;
+    setTerrain(b, i, "gate");
+    b.pillarHp[i] = GATE_HP;
+    cells.push({ x, y });
+  }
+  return cells;
+}
+
 export function snapshot(b: Battle) {
   return structuredClone({ units: b.units, pickups: b.pickups, front: b.tide.front, terrain: b.terrain });
 }
@@ -446,6 +518,7 @@ function damage(b: Battle, t: Unit, slot: Slot, dmg: number): { destroyed: Slot[
     if (core.hp === 0) destroyed.push("core");
   }
   const downed = (t.parts.core?.hp ?? 0) <= 0;
+  if ((destroyed.includes("back") || downed) && t.parts.back && part(t.parts.back.def).tideCall) openGate(b, downed);
   if (downed) downUnit(b, t);
   return { destroyed, downed, redirected };
 }
@@ -567,6 +640,28 @@ export function apply(b: Battle, c: Command): string | null {
       if (!intact(t, c.slot)) return "その部位はもう無い";
       fire(b, u, c.weapon, t, c.slot);
       u.ap = 0;
+      return null;
+    }
+    case "breakGate": {
+      const w = weaponAt(u, c.weapon);
+      if (!w || u.ap < 1 || !gateTargets(b, u, c.weapon).some((g) => g.x === c.x && g.y === c.y)) return "崩せない";
+      const i = idx(b, c.x, c.y);
+      b.pillarHp[i] = Math.max(0, b.pillarHp[i]! - w.dmg);
+      const fell = b.pillarHp[i] === 0;
+      if (fell) {
+        setTerrain(b, i, "rubble");
+        b.gateFell = { ...b.gateFell, [i]: b.turn };
+      }
+      u.ap = 0;
+      u.facing = Math.atan2(c.y - u.y, c.x - u.x);
+      b.stats.shots++;
+      b.stats.hits++;
+      emit(b, { t: "gate", unit: u.id, cells: [{ x: c.x, y: c.y }], dmg: w.dmg, fell });
+      log(
+        b,
+        fell ? `${u.name}の${w.name}が塩の門を崩した。殻が通れる。` : `${u.name}の${w.name}が塩の門を削った。残り${b.pillarHp[i]}。`,
+        fell ? "hit" : "info",
+      );
       return null;
     }
     case "pull": {
@@ -891,7 +986,7 @@ export function createBattle(
     extra: new Array(h).fill(0),
     front: new Array(h).fill(m.tide.start),
     pending: null,
-    lastCall: -9,
+    lastCall: -1,
     lastWall: -9,
   };
   const b: Battle = {
@@ -900,7 +995,8 @@ export function createBattle(
     h,
     terrain,
     height,
-    pillarHp: terrain.map((t) => (t === "pillar" ? 6 : 0)),
+    pillarHp: terrain.map((t) => (t === "pillar" ? 6 : t === "gate" ? GATE_HP : 0)),
+    gate: terrain.flatMap((t, i) => (t === "gate" ? [i] : [])),
     extract,
     units: [],
     pickups: [],

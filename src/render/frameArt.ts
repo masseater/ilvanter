@@ -94,6 +94,11 @@ export function drawFrame(
     g.restore();
     return;
   }
+  if (parts.core && part(parts.core.def).id === "core_serpent") {
+    drawSerpent(g, parts, st, R, lw, t);
+    g.restore();
+    return;
+  }
 
   const legs = parts.legs;
   const ls = state(legs);
@@ -305,6 +310,115 @@ export function drawFrame(
     }
   }
   g.restore();
+}
+
+function drawSerpent(g: CanvasRenderingContext2D, parts: Parts, st: (typeof STYLE)[FrameStyle], R: number, lw: number, t: number) {
+  const cs = state(parts.core);
+  const ls = state(parts.legs);
+  const bs = state(parts.back);
+  const tail = state(parts.armL);
+  const fang = state(parts.armR);
+  const segs = 5;
+  const pts: [number, number, number][] = [];
+  for (let i = 0; i < segs; i++) {
+    const x = (0.75 - i * 0.42) * R;
+    const y = Math.sin(t * 1.4 - i * 0.9) * 0.14 * R * (0.3 + i / segs);
+    const r = R * (i === 0 ? 0.36 : 0.34 - i * 0.03);
+    pts.push([x, y, r]);
+  }
+  if (ls.has) {
+    g.strokeStyle = ls.broken ? st.shade : st.stroke;
+    g.lineWidth = lw * 0.8;
+    if (ls.broken) g.setLineDash([lw * 2, lw * 2]);
+    for (let i = 1; i < segs; i++) {
+      const [x, y, r] = pts[i]!;
+      for (const side of [-1, 1]) {
+        const step = Math.sin(t * 5 + i * 1.7 + side) * 0.06 * R;
+        g.beginPath();
+        g.moveTo(x, y + side * r * 0.8);
+        g.lineTo(x + 0.06 * R + step, y + side * (r + 0.2 * R));
+        g.lineTo(x - 0.04 * R + step, y + side * (r + 0.36 * R));
+        g.stroke();
+      }
+    }
+    g.setLineDash([]);
+  }
+  if (tail.has) {
+    const [x, y, r] = pts[segs - 1]!;
+    body(
+      g,
+      st,
+      tail.broken,
+      tail.damaged,
+      () => {
+        g.beginPath();
+        g.moveTo(x - r * 0.4, y - r * 0.6);
+        g.lineTo(x - 0.75 * R, y + Math.sin(t * 2) * 0.15 * R);
+        g.lineTo(x - r * 0.4, y + r * 0.6);
+        g.closePath();
+      },
+      lw,
+    );
+  }
+  for (let i = segs - 1; i >= 0; i--) {
+    const [x, y, r] = pts[i]!;
+    body(
+      g,
+      st,
+      cs.broken,
+      cs.damaged,
+      () => {
+        g.beginPath();
+        const n = 6;
+        for (let k = 0; k < n; k++) {
+          const a = (k / n) * Math.PI * 2 + Math.PI / 6;
+          const px = x + Math.cos(a) * r * (i === 0 ? 1.25 : 0.9);
+          const py = y + Math.sin(a) * r;
+          if (k === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.closePath();
+      },
+      lw,
+    );
+  }
+  if (fang.has) {
+    const [x, y, r] = pts[0]!;
+    g.strokeStyle = fang.broken ? st.shade : st.stroke;
+    g.lineWidth = lw * 1.1;
+    if (fang.broken) g.setLineDash([lw * 2, lw * 2]);
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(x + r * 0.9, y + side * r * 0.45);
+      g.lineTo(x + r * 1.7, y + side * r * 0.2);
+      g.stroke();
+    }
+    g.setLineDash([]);
+  }
+  if (bs.has) {
+    const [x, y] = pts[1]!;
+    body(
+      g,
+      st,
+      bs.broken,
+      bs.damaged,
+      () => {
+        g.beginPath();
+        g.moveTo(x + 0.08 * R, y - 0.1 * R);
+        g.quadraticCurveTo(x - 0.1 * R, y - 0.55 * R, x - 0.42 * R, y - 0.72 * R);
+        g.quadraticCurveTo(x - 0.16 * R, y - 0.42 * R, x - 0.1 * R, y + 0.06 * R);
+        g.closePath();
+      },
+      lw,
+    );
+    if (!bs.broken) {
+      g.strokeStyle = P.red;
+      g.lineWidth = lw * 0.8;
+      g.beginPath();
+      g.arc(x, y - 0.02 * R, 0.09 * R, 0, Math.PI * 2);
+      g.stroke();
+    }
+  }
 }
 
 function drawBeast(g: CanvasRenderingContext2D, parts: Parts, st: (typeof STYLE)[FrameStyle], R: number, lw: number, t: number) {
