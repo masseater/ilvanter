@@ -18,7 +18,7 @@ import {
   weapons,
   type Command,
 } from "./battle.ts";
-import { BLOCKS, cheb, idx, inside, manh, terrainAt } from "./grid.ts";
+import { BLOCKS, COST, DIRS4, IMPASSABLE, cheb, idx, inside, manh, terrainAt } from "./grid.ts";
 import { int } from "./rng.ts";
 import type { Battle, Cargo, Slot, Unit } from "./types.ts";
 
@@ -177,21 +177,48 @@ function choosePickup(b: Battle, u: Unit, items: Cargo[], loot: number): number[
   return out;
 }
 
-const exitTiles = new WeakMap<Battle, { west: boolean; tiles: Tile[] }>();
+const exitFields = new WeakMap<Battle, { wall: number; dist: Float64Array }>();
 export function exitDist(b: Battle, x: number, y: number): number {
-  let e = exitTiles.get(b);
-  if (!e) {
-    const tiles: Tile[] = [];
-    b.extract.forEach((v, i) => {
-      if (v) tiles.push({ x: i % b.w, y: Math.floor(i / b.w) });
-    });
-    e = { west: tiles.every((t) => t.x === 0), tiles };
-    exitTiles.set(b, e);
+  let e = exitFields.get(b);
+  if (!e || e.wall !== b.tide.lastWall) {
+    e = { wall: b.tide.lastWall, dist: exitField(b) };
+    exitFields.set(b, e);
   }
-  if (e.west) return x;
-  let d = Infinity;
-  for (const t of e.tiles) d = Math.min(d, manh(x, y, t.x, t.y));
-  return d;
+  return e.dist[idx(b, x, y)]!;
+}
+
+function exitField(b: Battle): Float64Array {
+  const dist = new Float64Array(b.w * b.h).fill(999);
+  const open: number[] = [];
+  b.extract.forEach((v, i) => {
+    if (v && !IMPASSABLE[b.terrain[i]!]) {
+      dist[i] = 0;
+      open.push(i);
+    }
+  });
+  while (open.length) {
+    open.sort((a, c) => dist[a]! - dist[c]!);
+    const cur = open.shift()!;
+    const cx = cur % b.w;
+    const cy = Math.floor(cur / b.w);
+    const ch = b.height[cur]!;
+    const enter = COST[b.terrain[cur]!];
+    for (const [dx, dy] of DIRS4) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (!inside(b, nx, ny)) continue;
+      const ni = idx(b, nx, ny);
+      if (IMPASSABLE[b.terrain[ni]!]) continue;
+      const dh = ch - b.height[ni]!;
+      if (Math.abs(dh) > 1) continue;
+      const nd = dist[cur]! + enter + (dh > 0 ? 1 : 0);
+      if (nd < dist[ni]!) {
+        dist[ni] = nd;
+        open.push(ni);
+      }
+    }
+  }
+  return dist;
 }
 
 function stepToward(b: Battle, u: Unit, goal: (x: number, y: number) => number, avoid: (x: number, y: number) => number): Command | null {

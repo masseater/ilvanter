@@ -1,7 +1,7 @@
 import { part } from "../data/parts.ts";
 import { PILOTS, START_FRAMES } from "../data/roster.ts";
 import { PASS_GATHER_DAY, ROUTE, node } from "../data/route.ts";
-import { RELIC_NAME, createBattle, makeEnemy, pressTide, type AllyInput } from "./battle.ts";
+import { RELIC_NAME, createBattle, makeEnemy, pressTide, tidePlan, type AllyInput, type TidePlan } from "./battle.ts";
 import { mission } from "../data/missions.ts";
 import { seedRng, type RngState } from "./rng.ts";
 import type { Battle, Difficulty, Pilot, Slot } from "./types.ts";
@@ -223,6 +223,10 @@ export function tidePress(c: Campaign): number {
   return m >= 3.5 ? 0 : Math.min(4, Math.ceil((3.5 - m) * 2));
 }
 
+export function battlePress(c: Campaign, missionId: string): TidePlan {
+  return tidePlan(mission(missionId), tidePress(c));
+}
+
 export function passKeepers(c: Campaign): number {
   return Math.max(0, Math.min(2, c.day - PASS_GATHER_DAY) - (c.flags.pass_scouted ? 1 : 0));
 }
@@ -301,7 +305,7 @@ export function startBattle(c: Campaign, missionId: string, chosen: string[]): B
   const b = createBattle(m, allies, c.pilots, seed, c.difficulty);
   if (c.flags.eda_hesitates) for (const u of b.units) if (u.ai === "boss" && u.parts.back) u.parts.back.hp = 2;
   if (missionId === "hollow" && c.relics.includes("heart")) makeEnemy(b, "keeper", 14, 1);
-  pressTide(b, tidePress(c));
+  pressTide(b, battlePress(c, missionId));
   if (missionId === "pass") {
     const spots = [
       [3, 2],

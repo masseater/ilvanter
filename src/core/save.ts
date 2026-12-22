@@ -2,7 +2,7 @@ import type { Campaign } from "./campaign.ts";
 import { hashString } from "./rng.ts";
 import { node } from "../data/route.ts";
 
-export type SaveSlot = "auto" | "1" | "2" | "3";
+export type SaveSlot = "auto" | "sortie" | "1" | "2" | "3";
 export const SAVE_SLOTS: SaveSlot[] = ["auto", "1", "2", "3"];
 
 export type KV = { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void };

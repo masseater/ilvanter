@@ -6,6 +6,7 @@ import { setEnemyPlanner, setMissionLookup } from "./battle.ts";
 import { canTravel, caught, deployable, finishBattle, passDays, startBattle, tidePerDay, travelDays, type Campaign } from "./campaign.ts";
 import { advance, choose, proceed, setScenes, test, type Scene, type Shown } from "./story.ts";
 import { EVENTS } from "../data/events.ts";
+import type { SaveSlot } from "./save.ts";
 
 setEnemyPlanner(planEnemy);
 setMissionLookup(mission);
@@ -156,4 +157,19 @@ export function rest(c: Campaign): string[] {
   c.journal.push({ day: c.day, text: "一日休んだ。" });
   gameOverCheck(c);
   return notes;
+}
+
+export function doomed(c: Campaign): boolean {
+  const st = c.stage;
+  if (st.t === "gameOver") return true;
+  if (st.t === "battle" ? st.battle.phase !== "ended" : st.t !== "result") return false;
+  const k = structuredClone(c);
+  endBattle(k);
+  leaveResult(k);
+  return k.stage.t === "gameOver";
+}
+
+export function autosaveSlots(c: Campaign): SaveSlot[] {
+  if (doomed(c)) return [];
+  return c.stage.t === "deploy" ? ["auto", "sortie"] : ["auto"];
 }

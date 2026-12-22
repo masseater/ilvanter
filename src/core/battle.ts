@@ -275,11 +275,47 @@ function log(b: Battle, text: string, tone?: "hit" | "miss" | "warn" | "info" | 
   if (b.log.length > 200) b.log.splice(0, b.log.length - 200);
 }
 
-export function pressTide(b: Battle, cols: number) {
-  if (cols <= 0) return;
-  b.tide.start -= cols;
-  b.tide.front = b.tide.front.map((f) => f - cols);
-  log(b, `母脚の背後まで潮が来ている。この戦場の潮も${cols}升近い。`, "warn");
+export type TidePlan = { shift: number; sooner: number; surge: number };
+
+const SURGE_TURNS = 8;
+
+export function tidePlan(m: MissionDef, cols: number): TidePlan {
+  const J = m.tide.rowJitter;
+  const placed = [...m.enemies, ...m.pickups, ...m.allyStart];
+  const clear = (shift: number, delay: number) =>
+    placed.every((p) => {
+      const acc = Math.max(0, 3 - Math.max(1, delay)) / m.tide.every;
+      return p.x < m.tide.start - shift - Math.floor(acc + J[p.y % J.length]!);
+    });
+  let shift = 0;
+  while (shift < cols && clear(shift + 1, m.tide.delay)) shift++;
+  let delay = m.tide.delay;
+  const floor = Math.max(1, m.tide.delay - (cols - shift) * m.tide.every);
+  while (delay > floor && clear(shift, delay - 1)) delay--;
+  const sooner = m.tide.delay - delay;
+  const rest = Math.max(0, cols - shift - sooner / m.tide.every);
+  return { shift, sooner, surge: rest / SURGE_TURNS };
+}
+
+export function pressTide(b: Battle, plan: TidePlan) {
+  if (plan.shift > 0) {
+    b.tide.start -= plan.shift;
+    b.tide.front = b.tide.front.map((f) => f - plan.shift);
+  }
+  if (plan.sooner > 0) b.tide.delay -= plan.sooner;
+  if (plan.surge > 0) b.tide.surge = plan.surge;
+  const note = tidePlanNote(plan);
+  if (note) log(b, note, "warn");
+}
+
+export function tidePlanNote(plan: TidePlan): string | null {
+  const parts = [
+    plan.shift ? `${plan.shift}升近くから始まる` : "",
+    plan.sooner ? `${plan.sooner}番早く動き出す` : "",
+    plan.surge ? `${SURGE_FROM}番目から速く寄せ、${SURGE_TURNS}番で${Math.max(1, Math.round(plan.surge * SURGE_TURNS))}升多く進む` : "",
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return `母脚の背後まで潮が来ている。この戦場の潮は${parts.join("。")}。`;
 }
 
 export function snapshot(b: Battle) {
@@ -315,7 +351,7 @@ function addPickup(b: Battle, x: number, y: number, label: string, items: Cargo[
   b.pickups.push({ id: `p${b.seq}`, x, y, label, items });
 }
 
-function downUnit(b: Battle, u: Unit) {
+export function downUnit(b: Battle, u: Unit) {
   u.state = "down";
   u.overwatch = false;
   const wreck = salvageOf(u);
@@ -637,6 +673,12 @@ export function apply(b: Battle, c: Command): string | null {
   }
 }
 
+export const SURGE_FROM = 3;
+
+function tideStep(t: Battle["tide"], turn: number): number {
+  return (turn >= t.delay ? t.rate : 0) + (turn >= SURGE_FROM ? (t.surge ?? 0) : 0);
+}
+
 function frontFrom(t: Battle["tide"], prev: number[], acc: number, extra: number[]) {
   return prev.map((f, y) => Math.min(f, t.start - Math.floor(acc + t.jitter[y % t.jitter.length]!) - extra[y]!));
 }
@@ -647,7 +689,7 @@ export function tideForecast(b: Battle, turns: number): number[] {
   let front = t.front;
   const extra = [...t.extra];
   for (let i = 0; i < turns; i++) {
-    if (b.turn + i >= t.delay) acc += t.rate;
+    acc += tideStep(t, b.turn + i);
     if (t.pending && b.turn + i > t.pending.turn && (i === 0 || b.turn + i - 1 <= t.pending.turn))
       for (const r of t.pending.rows) extra[r] = extra[r]! + t.pending.amount;
     front = frontFrom(t, front, acc, extra);
@@ -658,7 +700,7 @@ export function tideForecast(b: Battle, turns: number): number[] {
 function advanceTide(b: Battle) {
   const t = b.tide;
   const before = [...t.front];
-  if (b.turn >= t.delay) t.acc += t.rate;
+  t.acc += tideStep(t, b.turn);
   if (t.pending && b.turn > t.pending.turn) {
     for (const r of t.pending.rows) t.extra[r] = t.extra[r]! + t.pending.amount;
     t.pending = null;
@@ -775,9 +817,12 @@ function spawnReinforcements(b: Battle) {
   const m = missionLookup(b.mission);
   for (const r of m.reinforcements ?? []) {
     if (r.turn !== b.turn) continue;
-    let x = r.x;
-    let y = r.y;
-    if (unitAt(b, x, y) || IMPASSABLE[terrainAt(b, x, y)]) continue;
+    const y = r.y;
+    const edge = Math.ceil(tideForecast(b, 1)[y]!) - 1;
+    const blocked = (x: number) => !!unitAt(b, x, y) || IMPASSABLE[terrainAt(b, x, y)];
+    let x = Math.min(r.x, edge);
+    if (r.x > edge) while (x >= 0 && blocked(x)) x--;
+    if (x < 0 || blocked(x)) continue;
     const u = makeEnemy(b, r.type, x, y);
     u.ap = 0;
     u.born = b.turn;
