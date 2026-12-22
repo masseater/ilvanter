@@ -417,9 +417,10 @@ function enemyAttackValue(_a: Unit, t: Unit, s: Slot, chance: number, dmg: numbe
   return (chance / 100) * v;
 }
 
-function bossAbilities(b: Battle, u: Unit) {
+function bossAbilities(b: Battle, u: Unit): boolean {
   const allies = active(b, "ally");
-  if (!allies.length) return;
+  if (!allies.length) return false;
+  let rang = false;
   if (intact(u, "back") && part(u.parts.back!.def).tideCall && b.turn - b.tide.lastCall >= 3) {
     const rows = [...new Set(allies.flatMap((a) => [a.y - 1, a.y, a.y + 1]))].filter((r) => r >= 0 && r < b.h);
     rows.sort((r1, r2) => Math.min(...allies.map((a) => Math.abs(a.y - r1))) - Math.min(...allies.map((a) => Math.abs(a.y - r2))));
@@ -428,16 +429,18 @@ function bossAbilities(b: Battle, u: Unit) {
     b.tide.lastCall = b.turn;
     emit(b, { t: "call", rows: chosen });
     b.log.push({ turn: b.turn, text: "白蛇が角を鳴らし、潮を招いた。印の列は次の番の終わりに2列進む。", tone: "warn" });
+    rang = true;
   }
   if ((b.gate ?? []).length) {
-    if (b.turn - Math.max(0, b.tide.lastWall) < 4 || !intact(u, "back")) return;
+    if (b.turn - Math.max(0, b.tide.lastWall) < 4 || !intact(u, "back")) return rang;
     const cells = mendGate(b);
     if (cells.length) {
       b.tide.lastWall = b.turn;
       emit(b, { t: "wall", cells });
       b.log.push({ turn: b.turn, text: "白蛇が角を鳴らした。崩れた塩の門が、また白く立ち上がった。", tone: "warn" });
+      rang = true;
     }
-    return;
+    return rang;
   }
   if (b.turn - b.tide.lastWall >= 4) {
     const target = allies.reduce((a, c) => (cheb(u.x, u.y, c.x, c.y) < cheb(u.x, u.y, a.x, a.y) ? c : a), allies[0]!);
@@ -465,6 +468,7 @@ function bossAbilities(b: Battle, u: Unit) {
       b.log.push({ turn: b.turn, text: "白蛇が塩の柱を立てた。", tone: "warn" });
     }
   }
+  return rang;
 }
 
 function edgeDistance(b: Battle, x: number, y: number) {
@@ -472,7 +476,7 @@ function edgeDistance(b: Battle, x: number, y: number) {
 }
 
 export function planEnemy(b: Battle, u: Unit) {
-  if (u.ai === "boss") bossAbilities(b, u);
+  if (u.ai === "boss" && bossAbilities(b, u) && (b.gate ?? []).length) return;
   let guard = 0;
   while (u.state === "active" && u.ap > 0 && b.phase !== "ended" && guard++ < 6) {
     const cmd = chooseEnemyCommand(b, u);

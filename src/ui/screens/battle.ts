@@ -912,7 +912,7 @@ export function battleScreen(app: App): Screen {
     if (b.pickups.some((p) => p.items.some((i) => i.kind === "part")) && !seen("wreck"))
       return { id: "wreck", text: "倒した殻の残骸は、壊れていない部位を持ち帰れる。荷が重いほど歩みは落ちる" };
     if (b.units.some((u) => u.side === "enemy" && u.state === "active" && u.ai === "boss") && !seen("boss"))
-      return { id: "boss", text: "白蛇の背の角が潮を招き、門を立てる。背を狙って折れば、潮も門も止まる" };
+      return { id: "boss", text: "白蛇の背の角が潮を招き、門を立てる。角を鳴らした番、白蛇は撃たない。背を狙って折れば、潮も門も止まる" };
     if (b.units.some((u) => u.side === "enemy" && u.state === "active" && u.ai === "keeper") && !seen("keeper"))
       return { id: "keeper", text: "潮守は潮の中を歩いてくる。白い升の中からも来る" };
     return null;
@@ -994,7 +994,11 @@ export function battleScreen(app: App): Screen {
           "section",
           { class: "sheet" },
           h("p", null, "崩す門の升を押す。数字は門の残り。崩れた升は殻が通れる。"),
-          h("p", null, "白蛇の角が折れるか、白蛇が倒れれば、門はすべて崩れる。崩れた門は、角が鳴ると立ち直る。"),
+          h(
+            "p",
+            null,
+            "白蛇の角が折れるか、白蛇が倒れれば、門はすべて崩れる。崩れた門は、角が鳴ると立ち直る。角を鳴らした番、白蛇は撃たない。",
+          ),
         ),
       );
     else if (mode.k === "mend") right.replaceChildren(h("section", { class: "sheet" }, h("p", null, "継ぐ僚機を押す。")));

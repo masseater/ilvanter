@@ -1,7 +1,7 @@
 import { part } from "../data/parts.ts";
 import { PILOTS, START_FRAMES } from "../data/roster.ts";
 import { PASS_GATHER_DAY, ROUTE, node } from "../data/route.ts";
-import { RELIC_NAME, createBattle, makeEnemy, pressTide, tidePlan, type AllyInput, type TidePlan } from "./battle.ts";
+import { RELIC_NAME, createBattle, pressTide, tidePlan, type AllyInput, type TidePlan } from "./battle.ts";
 import { mission } from "../data/missions.ts";
 import { seedRng, type RngState } from "./rng.ts";
 import type { Battle, Difficulty, Pilot, Slot } from "./types.ts";
@@ -223,8 +223,23 @@ export function tidePress(c: Campaign): number {
   return m >= 3.5 ? 0 : Math.min(4, Math.ceil((3.5 - m) * 2));
 }
 
+export function fieldMission(c: Campaign, missionId: string): MissionDef {
+  const m = mission(missionId);
+  let enemies = [...m.enemies];
+  if (missionId === "hollow" && c.relics.includes("heart")) enemies.push({ x: 14, y: 1, type: "keeper" });
+  if (missionId === "pass") {
+    const spots = [
+      [3, 2],
+      [3, 6],
+    ] as const;
+    for (let i = 0; i < passKeepers(c); i++) enemies.push({ x: spots[i]![0], y: spots[i]![1], type: "keeper" });
+    if (c.relics.includes("chart")) enemies = enemies.filter((e) => !(e.type === "keeper" && e.x === 6 && e.y === 2));
+  }
+  return { ...m, enemies };
+}
+
 export function battlePress(c: Campaign, missionId: string): TidePlan {
-  return tidePlan(mission(missionId), tidePress(c));
+  return tidePlan(fieldMission(c, missionId), tidePress(c));
 }
 
 export function passKeepers(c: Campaign): number {
@@ -288,7 +303,7 @@ export function deployable(c: Campaign): { frame: FrameBuild; pilot: Pilot }[] {
 }
 
 export function startBattle(c: Campaign, missionId: string, chosen: string[]): Battle {
-  const m = mission(missionId);
+  const m = fieldMission(c, missionId);
   const allies: AllyInput[] = [];
   for (const fid of chosen.slice(0, m.allyStart.length)) {
     const f = c.frames.find((x) => x.id === fid);
@@ -304,17 +319,7 @@ export function startBattle(c: Campaign, missionId: string, chosen: string[]): B
   c.stats.battles++;
   const b = createBattle(m, allies, c.pilots, seed, c.difficulty);
   if (c.flags.eda_hesitates) for (const u of b.units) if (u.ai === "boss" && u.parts.back) u.parts.back.hp = 2;
-  if (missionId === "hollow" && c.relics.includes("heart")) makeEnemy(b, "keeper", 14, 1);
   pressTide(b, battlePress(c, missionId));
-  if (missionId === "pass") {
-    const spots = [
-      [3, 2],
-      [3, 6],
-    ] as const;
-    for (let i = 0; i < passKeepers(c); i++) makeEnemy(b, "keeper", spots[i]![0], spots[i]![1]);
-  }
-  if (missionId === "pass" && c.relics.includes("chart"))
-    b.units = b.units.filter((u) => !(u.side === "enemy" && u.ai === "keeper" && u.x === 6 && u.y === 2));
   return b;
 }
 

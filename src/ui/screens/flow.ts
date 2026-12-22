@@ -12,11 +12,13 @@ import {
   passKeepers,
   tidePerDay,
   battlePress,
+  fieldMission,
   travelDays,
   type Campaign,
 } from "../../core/campaign.ts";
 import { backToHub, deploy, leaveResult, travel } from "../../core/flow.ts";
 import { readHead, readSave } from "../../core/save.ts";
+import type { MissionDef } from "../../core/types.ts";
 import { tidePlanNote } from "../../core/battle.ts";
 import { mission } from "../../data/missions.ts";
 import { ENEMIES, part } from "../../data/parts.ts";
@@ -419,8 +421,7 @@ export function routeScreen(app: App): Screen {
   };
 }
 
-function drawMissionPreview(cv: HTMLCanvasElement, missionId: string, maxW = 420, shift = 0) {
-  const m = mission(missionId);
+function drawMissionPreview(cv: HTMLCanvasElement, m: MissionDef, maxW = 420, shift = 0) {
   const w = m.map[0]!.length;
   const hh = m.map.length;
   const ts = Math.floor(Math.min(maxW / w, 260 / hh));
@@ -561,11 +562,10 @@ export function deployScreen(app: App): Screen {
     );
     go.disabled = chosen.size === 0;
   };
+  const field = fieldMission(c, mid);
   const enemyCount = new Map<string, number>();
-  for (const e of m.enemies) enemyCount.set(e.type, (enemyCount.get(e.type) ?? 0) + 1);
+  for (const e of field.enemies) enemyCount.set(e.type, (enemyCount.get(e.type) ?? 0) + 1);
   const gathered = mid === "pass" ? passKeepers(c) : 0;
-  if (gathered) enemyCount.set("keeper", (enemyCount.get("keeper") ?? 0) + gathered);
-  if (mid === "pass" && c.relics.includes("chart")) enemyCount.set("keeper", (enemyCount.get("keeper") ?? 1) - 1);
   const press = battlePress(c, mid);
   const pressNote = tidePlanNote(press);
   const westExit = m.extract === "west";
@@ -574,7 +574,7 @@ export function deployScreen(app: App): Screen {
     mount(_app, el) {
       el.className = "deploy-screen";
       const cv = document.createElement("canvas");
-      drawMissionPreview(cv, mid, Math.min(420, app.w - 32), press.shift);
+      drawMissionPreview(cv, field, Math.min(420, app.w - 32), press.shift);
       list = h("div", { class: "deploy-list" });
       go = h(
         "button",

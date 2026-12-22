@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { CAMPAIGN_POLICIES, autoplay } from "../src/core/autoplay.ts";
 import { setRecordEvents } from "../src/core/battle.ts";
 import { newCampaign } from "../src/core/campaign.ts";
@@ -39,4 +40,17 @@ for (const p of CAMPAIGN_POLICIES) {
     `| ${p.name} | ${pc(reached)} | ${pc(win)} | ${pc(horn)} | ${pc(breach)} | ${win ? Math.round((winHorn / win) * 100) : 0}% | ${win ? Math.round((winBreach / win) * 100) : 0}% |`,
   );
 }
+const out = `# 塩の峠の越え方
+
+5つの自動方針で各${runs}回、デモの始めから終わりまでを走らせ、塩の峠での越え方を数えた。\`node tools/pass-report.ts ${runs}\` で同じ表が出る。
+
+西の口は白蛇の角が立てる塩の門で閉じていて、殻は門を撃ち崩すか、白蛇の背の角を折らないと西の端に着けない。徒歩の乗り手は門の隙間を抜けられる。崩した門は第4番から4番ごとに白蛇が角を鳴らすと立ち直る。角を折れば門はすべて崩れ、潮も招かれない。角を鳴らした番、白蛇は撃たない。
+
+勝ちは「殻を連れて峠を越え、森の縁に着く」こと。
+
+${rows.join("\n")}
+
+自動方針のうち、角を狙うのは部位を狙う解体と読みだけで、ほかの3つは門を撃つ。素通りして勝つ道は無い。
+`;
+writeFileSync("docs/evidence/pass.md", out);
 console.log(rows.join("\n"));

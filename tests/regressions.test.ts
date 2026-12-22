@@ -3,7 +3,7 @@ import { CAMPAIGN_POLICIES, autoplay } from "../src/core/autoplay.ts";
 import { retreatOnFoot } from "../src/core/ai.ts";
 import { apply, createBattle, downUnit, pressTide, setRecordEvents, tideForecast, tidePlan } from "../src/core/battle.ts";
 import { newCampaign, type Campaign } from "../src/core/campaign.ts";
-import { autosaveSlots, doomed, endBattle, leaveResult } from "../src/core/flow.ts";
+import { autosaveSlots, doomed, endBattle, leaveResult, rest } from "../src/core/flow.ts";
 import { readSave, writeSave, type KV } from "../src/core/save.ts";
 import { MISSIONS } from "../src/data/missions.ts";
 import { part } from "../src/data/parts.ts";
@@ -203,5 +203,30 @@ describe("塩の峠は素通りできない", () => {
       }
     expect(horn).toBeGreaterThan(0);
     expect(breach).toBeGreaterThan(0);
+  });
+
+  test("角を鳴らした番、白蛇は撃たない", () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const b = battleOf(m, seed);
+      for (let t = 0; t < 12 && b.phase !== "ended"; t++) apply(b, { t: "endTurn" });
+      const rang = new Set(b.log.filter((l) => l.text.startsWith("白蛇が角を鳴らし")).map((l) => l.turn));
+      expect(rang.size).toBeGreaterThan(0);
+      const shotOnRing = b.log.filter((l) => rang.has(l.turn) && /^白蛇の(塩弾|尾)/.test(l.text));
+      expect(shotOnRing).toEqual([]);
+    }
+  });
+});
+
+describe("野営の出来事は夜ごとに起きる", () => {
+  test("休んだ夜にも出来事が起きうる", () => {
+    let fired = 0;
+    for (let s = 0; s < 20; s++) {
+      const c = newCampaign(500 + s, "normal", 1);
+      c.day = 6;
+      c.stage = { t: "hub" };
+      rest(c);
+      if (c.stage.t === "scene" && c.stage.id.startsWith("ev_")) fired++;
+    }
+    expect(fired).toBeGreaterThan(0);
   });
 });

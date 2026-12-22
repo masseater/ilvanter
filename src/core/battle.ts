@@ -986,7 +986,7 @@ export function createBattle(
     extra: new Array(h).fill(0),
     front: new Array(h).fill(m.tide.start),
     pending: null,
-    lastCall: -9,
+    lastCall: -1,
     lastWall: -9,
   };
   const b: Battle = {
