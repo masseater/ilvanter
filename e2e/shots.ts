@@ -36,24 +36,26 @@ await page.screenshot({ path: `${out}/04-deploy.png` });
 await page.keyboard.press("Enter");
 await page.waitForTimeout(3500);
 await page.screenshot({ path: `${out}/05-battle.png` });
-const stage = async (s: string, mission?: string) =>
+const stage = async (s: string, mission?: string, policy = 4) =>
   page.evaluate(
-    ([a, b]) =>
+    ([a, b, p]) =>
       (window as unknown as { __ilv: { playUntil: (p: number, s: number, st: string, m?: string) => string } }).__ilv.playUntil(
-        4,
+        p as number,
         11,
-        a!,
-        b,
+        a as string,
+        b as string | undefined,
       ),
-    [s, mission],
+    [s, mission, policy] as const,
   );
 await stage("hub");
 await page.waitForTimeout(800);
+if (await page.locator(".rank-dlg button").count()) await page.locator(".rank-dlg button").first().click();
+await page.waitForTimeout(400);
 await page.screenshot({ path: `${out}/06-hub.png` });
 await stage("route");
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${out}/07-route.png` });
-await stage("battle", "ambush");
+await stage("battle", "ambush", 3);
 await page.waitForTimeout(3000);
 await page.screenshot({ path: `${out}/08-battle-ambush.png` });
 await stage("battle", "pass");

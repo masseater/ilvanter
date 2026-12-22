@@ -36,7 +36,7 @@ export type MissionReport = {
 export const PURSUIT_TIDE = 0.1;
 export const PURSUIT_FOOD = 2;
 
-export const PURSUIT_BOSS = 0.8;
+export const PURSUIT_BOSS = 0.4;
 export function pursuers(b: Battle): { beasts: number; raiders: number; boss: boolean; names: string } {
   let beasts = 0;
   let keepers = 0;
@@ -405,7 +405,7 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
   }
   if (pu.boss) {
     c.tide += PURSUIT_BOSS;
-    pursuit.push(`角の折れていない蛇脚が背後で鳴いた。潮が${PURSUIT_BOSS.toFixed(1)}日ぶん近づいた`);
+    pursuit.push(`角の折れていない白蛇が背後で鳴いた。潮が${PURSUIT_BOSS.toFixed(1)}日ぶん近づいた`);
   }
   if (pu.raiders) {
     const food = Math.min(c.res.provisions, pu.raiders * PURSUIT_FOOD);

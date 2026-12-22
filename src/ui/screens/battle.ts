@@ -846,7 +846,7 @@ export function battleScreen(app: App): Screen {
           const parts = [
             pu.beasts ? `${pu.names}は潮を${(pu.beasts * PURSUIT_TIDE).toFixed(1)}日早める` : "",
             pu.raiders ? `野盗${pu.raiders}は糧を${pu.raiders * PURSUIT_FOOD}盗む` : "",
-            pu.boss ? `角のある蛇脚は潮を${PURSUIT_BOSS.toFixed(1)}日早める` : "",
+            pu.boss ? `角の折れていない白蛇は潮を${PURSUIT_BOSS.toFixed(1)}日早める` : "",
           ].filter(Boolean);
           return parts.length ? h("small", null, `残して帰れば、${parts.join("。")}`) : null;
         })(),

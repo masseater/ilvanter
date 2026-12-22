@@ -67,7 +67,7 @@ for (const m of Object.values(MISSIONS)) {
     const v = loot / N - (2 * lost) / N - 4 * (1 - esc / N) - (0.5 * left) / N;
     vals.push(v);
     cells.push(
-      `${v.toFixed(2)}<br>帰還${((esc / N) * 100).toFixed(0)}% 荷${(loot / N).toFixed(1)} 損${(lost / N).toFixed(2)} 残${(left / N).toFixed(1)}`,
+      `${v.toFixed(2)}（帰還${((esc / N) * 100).toFixed(0)}% 荷${(loot / N).toFixed(1)} 損${(lost / N).toFixed(2)} 残${(left / N).toFixed(1)}）`,
     );
   }
   const bi = vals.indexOf(Math.max(...vals));

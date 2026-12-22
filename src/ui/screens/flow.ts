@@ -632,9 +632,10 @@ export function demoEndScreen(app: App): Screen {
     if (!app.meta.endings.includes(ending)) app.meta.endings.push(ending);
     app.persistMeta();
   }
+  const named: Record<string, string> = { roku: "ロク", eda: "エダ", refugees: "ニレの人々" };
   const saved = Object.keys(c.flags)
-    .filter((k) => k.startsWith("saved_") && c.flags[k])
-    .map((k) => ({ roku: "ロク", eda: "エダ", refugees: "ニレの人々" })[k.slice(6)] ?? k.slice(6));
+    .filter((k) => k.startsWith("saved_") && c.flags[k] && named[k.slice(6)])
+    .map((k) => named[k.slice(6)]!);
   const lostPilots = Object.values(c.pilots)
     .filter((p) => !p.alive)
     .map((p) => p.name);
@@ -673,7 +674,7 @@ export function demoEndScreen(app: App): Screen {
           h(
             "p",
             { class: "teaser" },
-            "製品版の第二章「潮守の森」では、石になった人々を起こすか、殻を守るかを選び続けることになる。母脚の上に町を組み直し、渡りの終わりを探す。",
+            "製品版の第二章「塩の森」では、石になった人々を起こすか、殻を守るかを選び続けることになる。母脚の上に町を組み直し、渡りの終わりを探す。",
           ),
           h(
             "p",
