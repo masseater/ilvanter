@@ -1630,6 +1630,7 @@ export function battleScreen(app: App): Screen {
       audio.play("hover");
       updateTip(0, 0);
       refreshUi();
+      keepVisible(x, y);
       return;
     }
     const pk = b.pickups.find((p) => p.x === x && p.y === y);
@@ -1646,6 +1647,16 @@ export function battleScreen(app: App): Screen {
     hover = { x, y };
     updateTip(0, 0);
     refreshUi();
+    keepVisible(x, y);
+  };
+  const keepVisible = (x: number, y: number) => {
+    const limit = Math.min(
+      actions.getBoundingClientRect().top,
+      ...[right, root.querySelector(".bt-leftcol")]
+        .filter((e): e is Element => !!e && (e as HTMLElement).offsetParent !== null && e.getBoundingClientRect().height > 0)
+        .map((e) => e.getBoundingClientRect().top),
+    );
+    view.reveal(x, y, limit);
   };
 
   let touch: { y: number; pan: number; moved: boolean; tap: boolean } | null = null;

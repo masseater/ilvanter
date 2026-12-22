@@ -61,6 +61,7 @@ const stats = {
   lowerNoFire: 0,
   passThrough: 0,
   steps: 0,
+  walkOnCargo: 0,
   missions: [] as string[],
 };
 
@@ -173,7 +174,17 @@ async function battleLoop() {
         (o) => o.state === "active" && o.id !== cmd.unit && Math.abs(o.x - cmd.ux) + Math.abs(o.y - cmd.uy) === 1,
       );
       await tapTile(cmd.x!, cmd.y!);
-      if (!desk) await tapTile(cmd.x!, cmd.y!);
+      const walkOver = async () => {
+        const w = page.locator(".bt-dialog.pickup.open button", { hasText: "拾わずにこの升へ歩く" });
+        if (!(await w.count())) return false;
+        await w.first()[T]();
+        stats.walkOnCargo++;
+        return true;
+      };
+      if (!(await walkOver()) && !desk) {
+        await tapTile(cmd.x!, cmd.y!);
+        await walkOver();
+      }
       await wait(400);
       await idle();
       const after = (await battle())?.units.find((u) => u.id === cmd.unit);
