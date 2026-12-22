@@ -11,7 +11,7 @@ import {
   holdCapacity,
   holdWeight,
   partByUid,
-  passKeepers,
+  passNotes,
   tidePerDay,
   battlePress,
   fieldMission,
@@ -424,6 +424,16 @@ export function routeScreen(app: App): Screen {
   };
 }
 
+function edgeName(m: MissionDef, r: { x: number; y: number }): string {
+  const w = m.map[0]!.length;
+  const hh = m.map.length;
+  if (r.x <= 0) return "西の端";
+  if (r.x >= w - 1) return "東の端";
+  if (r.y <= 0) return "北の端";
+  if (r.y >= hh - 1) return "南の端";
+  return "盤の中";
+}
+
 function drawMissionPreview(cv: HTMLCanvasElement, m: MissionDef, maxW = 420, shift = 0) {
   const w = m.map[0]!.length;
   const hh = m.map.length;
@@ -494,6 +504,15 @@ function drawMissionPreview(cv: HTMLCanvasElement, m: MissionDef, maxW = 420, sh
     g.lineTo((e.x + 0.2) * ts, (e.y + 0.8) * ts);
     g.stroke();
   }
+  g.setLineDash([2, 2]);
+  for (const r of m.reinforcements ?? []) {
+    g.strokeStyle = P.red;
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.arc((Math.min(w - 1, r.x) + 0.5) * ts, (r.y + 0.5) * ts, ts * 0.34, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.setLineDash([]);
   for (const p of m.pickups) {
     g.strokeStyle = P.ochre;
     g.lineWidth = 2;
@@ -570,7 +589,6 @@ export function deployScreen(app: App): Screen {
   const field = fieldMission(c, mid);
   const enemyCount = new Map<string, number>();
   for (const e of field.enemies) enemyCount.set(e.type, (enemyCount.get(e.type) ?? 0) + 1);
-  const gathered = mid === "pass" ? passKeepers(c) : 0;
   const press = battlePress(c, mid);
   const pressNote = tidePlanNote(press);
   const westExit = m.extract === "west";
@@ -607,6 +625,7 @@ export function deployScreen(app: App): Screen {
             { class: "legend-line" },
             h("span", null, "● 出る位置"),
             h("span", { class: "red" }, "× 敵"),
+            field.reinforcements?.length ? h("span", { class: "red" }, "◌ 後から来る") : null,
             h("span", { class: "ochre" }, "□ 荷"),
             h("span", { class: "red" }, westExit ? "左端の破線　離脱" : "朱の破線　離脱"),
             h("span", null, "右の白　潮"),
@@ -617,12 +636,16 @@ export function deployScreen(app: App): Screen {
             { class: "muted" },
             "見えている敵：",
             [...enemyCount.entries()].map(([k, n]) => `${ENEMIES[k]?.name ?? k}×${n}`).join("、"),
-            m.reinforcements?.length ? "　ほかに後から来るものがいる" : "",
           ),
-          gathered ? h("p", { class: "red" }, `峠に着くのが遅れた。西の口に潮守が${gathered}体多く立っている。`) : null,
-          mid === "pass" && c.relics.includes("chart")
-            ? h("p", { class: "muted" }, "峠の見取り図で、潮守の1体を避ける道が分かっている。")
+          field.reinforcements?.length
+            ? h(
+                "p",
+                { class: "muted" },
+                "後から来るもの：",
+                field.reinforcements.map((r) => `第${r.turn}番に${ENEMIES[r.type]?.name ?? r.type}（${edgeName(field, r)}）`).join("、"),
+              )
             : null,
+          ...(mid === "pass" ? passNotes(c).map((t) => h("p", { class: t.includes("遅れた。") ? "red" : "muted" }, t)) : []),
           pressNote ? h("p", { class: "red" }, pressNote) : null,
         ),
         h(

@@ -164,6 +164,23 @@ export function drawFrame(
     } else if (d.mp) {
       body(g, st, bs.broken, bs.damaged, () => rr(g, -0.95 * R, -0.36 * R, 0.4 * R, 0.24 * R), lw);
       body(g, st, bs.broken, bs.damaged, () => rr(g, -0.95 * R, 0.12 * R, 0.4 * R, 0.24 * R), lw);
+    } else if (d.id === "back_banner") {
+      body(g, st, bs.broken, bs.damaged, () => rr(g, -0.7 * R, -0.12 * R, 0.24 * R, 0.24 * R), lw);
+      if (!bs.broken) {
+        g.beginPath();
+        g.moveTo(-0.58 * R, 0);
+        g.lineTo(-1.5 * R, -0.1 * R);
+        g.stroke();
+        g.fillStyle = P.red;
+        g.beginPath();
+        const wave = Math.sin(t * 3) * 0.06 * R;
+        g.moveTo(-1.5 * R, -0.1 * R);
+        g.lineTo(-1.1 * R, -0.08 * R + wave);
+        g.lineTo(-1.32 * R, -0.5 * R + wave);
+        g.closePath();
+        g.fill();
+        g.stroke();
+      }
     } else if (d.tideSight) {
       body(g, st, bs.broken, bs.damaged, () => rr(g, -0.85 * R, -0.25 * R, 0.4 * R, 0.5 * R), lw);
       if (!bs.broken) {
@@ -252,8 +269,9 @@ export function drawFrame(
       g.stroke();
       setLine(g, lw);
     } else if (w) {
-      const len = w.heavy ? 1.35 : w.pull ? 1.05 : w.max >= 6 ? 1.15 : 0.8;
-      const thick = w.heavy ? 0.2 : w.max <= 3 ? 0.18 : 0.1;
+      const sniper = w.min >= 3;
+      const len = sniper ? 1.7 : w.heavy ? 1.35 : w.pull ? 1.05 : w.max >= 6 ? 1.15 : 0.8;
+      const thick = sniper ? 0.08 : w.heavy ? 0.2 : w.max <= 3 ? 0.18 : 0.1;
       body(g, st, false, false, () => rr(g, 0.15 * R, y0 - thick * R * 0.5, len * R, thick * R), lw);
       if (w.max <= 3 && !w.pull) {
         g.beginPath();

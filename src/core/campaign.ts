@@ -1,7 +1,7 @@
 import { part } from "../data/parts.ts";
 import { PILOTS, START_FRAMES } from "../data/roster.ts";
 import { PASS_GATHER_DAY, ROUTE, node } from "../data/route.ts";
-import { GATE_HP, RELIC_NAME, createBattle, pressTide, tidePlan, type AllyInput, type TidePlan } from "./battle.ts";
+import { GATE_HP, RELIC_NAME, createBattle, isRaider, pressTide, tidePlan, type AllyInput, type TidePlan } from "./battle.ts";
 import { mission } from "../data/missions.ts";
 import { seedRng, type RngState } from "./rng.ts";
 import type { Battle, Difficulty, MissionDef, Pilot, Slot } from "./types.ts";
@@ -47,7 +47,7 @@ export function pursuers(b: Battle): { beasts: number; raiders: number; boss: bo
     if (u.side !== "enemy" || u.state !== "active") continue;
     if (u.born !== undefined && b.turn - u.born < 2) continue;
     if (u.ai === "boss") boss = !!u.parts.back && u.parts.back.hp > 0;
-    else if (u.ai === "raider") raiders++;
+    else if (isRaider(u)) raiders += u.routed ? 0 : 1;
     else if (u.ai === "beast") beasts++;
     else if (u.ai === "keeper") keepers++;
   }
@@ -196,20 +196,17 @@ export function frameStats(c: Campaign, f: FrameBuild) {
   return { mp, carry, armor, weapons, weight: frameWeight(c, f) };
 }
 
+export const RELIC_WEIGHT: Record<string, number> = { heart: 6, sleepers: 6, seeds: 4 };
+export const RELIC_HOLD: Record<string, number> = { heart: 14, joint: 8 };
+export const TERMS = { marshHaste: 1, weirDelay: 2, tunnelHaste: 1, scoutKeepers: 1, chartKeepers: 1, edaRings: 1, cliffShort: 1 };
+
 export function holdWeight(c: Campaign): number {
   const spare = spareParts(c).reduce((a, p) => a + part(p.def).weight, 0);
-  return (
-    spare +
-    Math.ceil(c.res.provisions / 10) +
-    Math.ceil(c.res.scrap / 10) +
-    (c.relics.includes("heart") ? 6 : 0) +
-    (c.relics.includes("sleepers") ? 6 : 0) +
-    (c.relics.includes("seeds") ? 4 : 0)
-  );
+  return spare + Math.ceil(c.res.provisions / 10) + Math.ceil(c.res.scrap / 10) + c.relics.reduce((a, r) => a + (RELIC_WEIGHT[r] ?? 0), 0);
 }
 
 export function holdCapacity(c: Campaign): number {
-  return HOLD_BASE + (c.relics.includes("heart") ? 14 : 0) + (c.relics.includes("joint") ? 8 : 0);
+  return HOLD_BASE + c.relics.reduce((a, r) => a + (RELIC_HOLD[r] ?? 0), 0);
 }
 
 export function shellWeight(c: Campaign): number {
@@ -231,7 +228,7 @@ export function overloaded(c: Campaign): boolean {
 
 export function travelDays(c: Campaign, to: string): number {
   const n = node(to);
-  const base = n.id === "cliff" && c.flags.cliff_short ? 1 : (n.days ?? 1);
+  const base = n.id === "cliff" && c.flags.cliff_short ? TERMS.cliffShort : (n.days ?? 1);
   return base + (overloaded(c) ? 1 : 0);
 }
 
@@ -258,15 +255,15 @@ export function fieldMission(c: Campaign, missionId: string): MissionDef {
   let reinforcements = m.reinforcements;
   if (missionId === "marsh" && c.flags.marsh_reeds) {
     enemies = enemies.filter((e) => e.type !== "beast");
-    tide = { ...tide, delay: Math.max(0, tide.delay - 1) };
+    tide = { ...tide, delay: Math.max(0, tide.delay - TERMS.marshHaste) };
   }
   if (missionId === "weir" && c.flags.weir_shut) {
-    tide = { ...tide, delay: tide.delay + 2 };
-    pickups = pickups.filter((p) => !p.items.some((i) => i.kind === "supply" && i.what === "provisions"));
+    tide = { ...tide, delay: tide.delay + TERMS.weirDelay };
+    pickups = pickups.filter((p) => p.id !== "upstream");
   }
   if (missionId === "tunnel" && c.flags.tunnel_sealed) {
     reinforcements = (reinforcements ?? []).filter((r) => r.type !== "beast");
-    tide = { ...tide, delay: Math.max(0, tide.delay - 1) };
+    tide = { ...tide, delay: Math.max(0, tide.delay - TERMS.tunnelHaste) };
   }
   if (missionId === "pass") {
     const spots = [
@@ -275,6 +272,10 @@ export function fieldMission(c: Campaign, missionId: string): MissionDef {
     ] as const;
     for (let i = 0; i < passKeepers(c); i++) enemies.push({ x: spots[i]![0], y: spots[i]![1], type: "keeper" });
     if (c.relics.includes("chart")) enemies = enemies.filter((e) => !(e.type === "keeper" && e.x === 6 && e.y === 2));
+    if (c.flags.pass_scouted && passLate(c) === 0) {
+      const i = (reinforcements ?? []).findIndex((r) => r.type === "keeper");
+      if (i >= 0) reinforcements = reinforcements!.filter((_, j) => j !== i);
+    }
   }
   return { ...m, enemies, tide, pickups, reinforcements };
 }
@@ -283,8 +284,22 @@ export function battlePress(c: Campaign, missionId: string): TidePlan {
   return tidePlan(fieldMission(c, missionId), tidePress(c));
 }
 
+export function passLate(c: Campaign): number {
+  return Math.max(0, Math.min(1, c.day - PASS_GATHER_DAY));
+}
+
 export function passKeepers(c: Campaign): number {
-  return Math.max(0, Math.min(1, c.day - PASS_GATHER_DAY) - (c.flags.pass_scouted ? 1 : 0));
+  return Math.max(0, passLate(c) - (c.flags.pass_scouted ? TERMS.scoutKeepers : 0));
+}
+
+export function passNotes(c: Campaign): string[] {
+  const out: string[] = [];
+  const late = passLate(c);
+  if (late && !c.flags.pass_scouted) out.push(`峠に着くのが遅れた。西の口に潮守が${late}体多く立っている。`);
+  if (late && c.flags.pass_scouted) out.push("峠に着くのが遅れ、潮守が集まっていた。道を知っていたので、増えた潮守を避けて入る。");
+  if (!late && c.flags.pass_scouted) out.push("峠の道を知っている。東の尾根から後で降りてくるはずの潮守を、先に避けて入る。");
+  if (c.relics.includes("chart")) out.push("峠の見取り図で、西の口の岩陰の潮守を避ける道が分かっている。");
+  return out;
 }
 
 export function fmtDays(d: number): string {
@@ -371,8 +386,8 @@ export function startBattle(c: Campaign, missionId: string, chosen: string[]): B
   for (const u of b.units) {
     if (u.ai !== "boss" || !u.parts.back) continue;
     if (c.flags.echo_horn) u.parts.back = { ...u.parts.back, def: "back_horn_mended", hp: part("back_horn_mended").armor };
-    if (c.flags.eda_hesitates) u.parts.back.hp = 2;
   }
+  if (c.flags.eda_hesitates && missionId === "pass") b.ringLimit = TERMS.edaRings;
   if (c.flags.echo_gate) for (const i of b.gate ?? []) b.pillarHp[i] = ECHO_GATE_HP;
   pressTide(b, battlePress(c, missionId));
   return b;
@@ -604,8 +619,11 @@ function buildFrameFrom(c: Campaign, defs: string[]): FrameBuild {
 export function echoNotes(e: Echo, cycle: number): string[] {
   const out: string[] = [];
   if (cycle < 2) out.push("南の旧道が開く。昔の渡りが使った、戦場を一つ通る近道");
-  if (e.horn) out.push("角を折ったので、白蛇の角は塩で継がれて固くなる（耐久8→12）。門を崩すほうが楽になる");
-  else if (!e.shellless) out.push("門を崩して抜けたので、塩の門が厚く盛られる（耐久6→10）。角を折るほうが楽になる");
+  if (e.horn)
+    out.push(
+      `角を折ったので、白蛇の角は塩で継がれて固くなる（装甲${part("back_horn").armor}→${part("back_horn_mended").armor}）。門を崩すほうが楽になる`,
+    );
+  else if (!e.shellless) out.push(`門を崩して抜けたので、塩の門が厚く盛られる（耐久${GATE_HP}→${ECHO_GATE_HP}）。角を折るほうが楽になる`);
   if (e.shellless) out.push("峠で殻を失ったので、前哨の倉に組みかけの殻が残っている。最初の朝からソウの殻が出せる");
   if (e.rescued.includes("潮見のオト")) out.push("潮見のオトを救ったので、オトが灯台ではなく前哨で待ち、最初から乗る");
   if (e.rescued.some((n) => n.startsWith("ニレの集落"))) out.push("ニレの集落を乗せたので、集落の人々が自分たちの糧を持って待っている");

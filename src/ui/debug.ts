@@ -1,6 +1,6 @@
 import { CAMPAIGN_POLICIES, autoplay, chooseIndex, hubChoice, pickRoute } from "../core/autoplay.ts";
 import { planAlly } from "../core/ai.ts";
-import { pickupsNear, targetableSlots } from "../core/battle.ts";
+import { pickupsNear, stoneNextTurn, targetableSlots } from "../core/battle.ts";
 import { sceneStep } from "../core/flow.ts";
 import { seedRng } from "../core/rng.ts";
 import { newCampaign, type Campaign } from "../core/campaign.ts";
@@ -20,6 +20,7 @@ export function installDebug(app: App) {
     tile: (x: number, y: number) => app.debugTile?.(x, y) ?? null,
     panMax: () => app.debugPan?.() ?? 0,
     battle: () => (app.c?.stage.t === "battle" ? app.c.stage.battle : null),
+    stoneNext: (x: number, y: number) => (app.c?.stage.t === "battle" ? stoneNextTurn(app.c.stage.battle, x, y) : false),
     frameTimes: () => [...app.frameTimes],
     stage: () => app.c?.stage.t ?? "title",
     campaign: () => app.c,
@@ -49,7 +50,7 @@ export function installDebug(app: App) {
         if (!cmd) continue;
         if (cmd.t === "attack") {
           const t = b.units.find((x) => x.id === cmd.target)!;
-          return { ...cmd, row: targetableSlots(t).indexOf(cmd.slot), tx: t.x, ty: t.y, ux: u.x, uy: u.y };
+          return { ...cmd, row: targetableSlots(b, t).indexOf(cmd.slot), tx: t.x, ty: t.y, ux: u.x, uy: u.y };
         }
         if (cmd.t === "pickup") {
           const p = b.pickups.find((x) => x.id === cmd.pickup)!;

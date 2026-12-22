@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { CAMPAIGN_POLICIES, autoplay } from "../src/core/autoplay.ts";
-import { setRecordEvents } from "../src/core/battle.ts";
+import { FRENZY_STRIDE, RING_EVERY, SALT_DMG, setRecordEvents } from "../src/core/battle.ts";
 import { newCampaign } from "../src/core/campaign.ts";
 import type { Battle } from "../src/core/types.ts";
 import "../src/core/flow.ts";
@@ -8,8 +8,8 @@ import "../src/core/flow.ts";
 setRecordEvents(false);
 const runs = Number(process.argv[2] ?? 100);
 const rows: string[] = [
-  "| 方針 | 峠に着いた | 勝ち | 角を折った | 門を撃ち崩した | 殻を連れて越えた回のうち角 | 門 |",
-  "|---|---|---|---|---|---|---|",
+  "| 方針 | 峠に着いた | 勝ち | 角を折った | 角を折った番（平均） | 白蛇が狂った後に失った殻（平均） | 門を撃ち崩した | 白蛇を倒した | 殻を連れて越えた回のうち角 | 門 |",
+  "|---|---|---|---|---|---|---|---|---|---|",
 ];
 for (const p of CAMPAIGN_POLICIES) {
   let win = 0;
@@ -18,6 +18,9 @@ for (const p of CAMPAIGN_POLICIES) {
   let breach = 0;
   let winHorn = 0;
   let winBreach = 0;
+  let hornTurn = 0;
+  let frenzyLost = 0;
+  let killed = 0;
   for (let s = 0; s < runs; s++) {
     const c = newCampaign(9000 + s, "normal", 1);
     let pass: Battle | null = null;
@@ -34,23 +37,35 @@ for (const p of CAMPAIGN_POLICIES) {
     if (breached) breach++;
     if (won && hornBroken) winHorn++;
     if (won && breached) winBreach++;
+    if (b && hornBroken) {
+      const at = b.log.find((l) => l.text.includes("角を折られた白蛇が狂った"));
+      if (at) {
+        hornTurn += at.turn;
+        frenzyLost += b.log.filter(
+          (l) => l.turn >= at.turn && l.text.endsWith("が倒れた。") && b.units.some((u) => u.side === "ally" && l.text.startsWith(u.name)),
+        ).length;
+      }
+    }
+    if (b?.units.some((u) => u.ai === "boss" && u.state !== "active")) killed++;
   }
   const pc = (n: number) => `${Math.round((n / runs) * 100)}%`;
   rows.push(
-    `| ${p.name} | ${pc(reached)} | ${pc(win)} | ${pc(horn)} | ${pc(breach)} | ${win ? Math.round((winHorn / win) * 100) : 0}% | ${win ? Math.round((winBreach / win) * 100) : 0}% |`,
+    `| ${p.name} | ${pc(reached)} | ${pc(win)} | ${pc(horn)} | ${horn ? (hornTurn / horn).toFixed(1) : "—"} | ${horn ? (frenzyLost / horn).toFixed(2) : "—"} | ${pc(breach)} | ${pc(killed)} | ${win ? Math.round((winHorn / win) * 100) : 0}% | ${win ? Math.round((winBreach / win) * 100) : 0}% |`,
   );
 }
 const out = `# 塩の峠の越え方
 
 ${CAMPAIGN_POLICIES.length}つの自動方針で各${runs}回、デモの始めから終わりまでを走らせ、塩の峠での越え方を数えた。\`node tools/pass-report.ts ${runs}\` で同じ表が出る。
 
-西の口は白蛇の角が立てる塩の門で閉じていて、殻は門を撃ち崩すか、白蛇の背の角を折らないと西の端に着けない。徒歩の乗り手は門の隙間を抜けられる。崩した門は第4番から4番ごとに白蛇が角を鳴らすと立ち直る。角を折れば門はすべて崩れ、潮も招かれない。角を鳴らした番、白蛇は撃たない。
+西の口は白蛇の角が立てる塩の門で閉じていて、殻は門を撃ち崩すか、白蛇の背の角を折らないと西の端に着けない。徒歩の乗り手は門の隙間を抜けられる。
+
+角はふだん胴の陰にあって撃てない。白蛇は${RING_EVERY}番ごとに角を鳴らして潮を呼び、崩れた門があれば4番ごとに角を鳴らして立ち直らせる。角を鳴らした次の番だけ角が持ち上がり、そこを撃てる。角が立っている間、白蛇の他の部位への傷は${SALT_DMG}しか通らない。角を折ると門はすべて崩れ、潮も招かれないが、白蛇は狂って歩みが${FRENZY_STRIDE}伸び、荷を積んだ殻へ這い寄る。脚を折れば元に戻る。
 
 勝ちは「殻を連れて峠を越え、森の縁に着く」こと。
 
 ${rows.join("\n")}
 
-自動方針のうち、角を狙うのは部位を狙う解体と読みだけで、ほかの4つは門を撃つ。素通りして勝つ道は無い。
+自動方針のうち、角を狙うのは部位を狙う解体と読みと角狙いで、角狙いは角が持ち上がる升へ先に回って角を撃つ。ほかの方針は門を撃つ。素通りして勝つ道は無い。「白蛇が狂った後に失った殻」は、角を折った番から戦いの終わりまでに倒れた殻の数。
 `;
 writeFileSync("docs/evidence/pass.md", out);
 console.log(rows.join("\n"));

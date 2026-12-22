@@ -1,15 +1,15 @@
 import { writeFileSync } from "node:fs";
-import { runAllyTurn, planEnemy, ALLY_POLICIES, type AllyPolicy } from "../src/core/ai.ts";
-import { createBattle, setEnemyPlanner, setMissionLookup, setRecordEvents, type AllyInput } from "../src/core/battle.ts";
+import { runAllyTurn, planEnemy, chooseLoot, ALLY_POLICIES, type AllyPolicy } from "../src/core/ai.ts";
+import { createBattle, setEnemyPlanner, setLootPicker, setRecordEvents, type AllyInput } from "../src/core/battle.ts";
 import { part } from "../src/data/parts.ts";
-import { MISSIONS, mission } from "../src/data/missions.ts";
+import { MISSIONS } from "../src/data/missions.ts";
 import { PILOTS, START_FRAMES } from "../src/data/roster.ts";
 import { CAMPAIGN_POLICIES, autoplay } from "../src/core/autoplay.ts";
 import { echoOf, newCampaign, pursuers, PURSUIT_TIDE, PURSUIT_FOOD, type Echo } from "../src/core/campaign.ts";
 import type { Pilot, Slot } from "../src/core/types.ts";
 
 setEnemyPlanner(planEnemy);
-setMissionLookup(mission);
+setLootPicker(chooseLoot);
 setRecordEvents(false);
 
 const NAME: Record<AllyPolicy, string> = {
@@ -19,6 +19,7 @@ const NAME: Record<AllyPolicy, string> = {
   greedy: "強欲",
   tactician: "読み",
   evasive: "避け",
+  horn: "角狙い",
 };
 const extra = [
   { id: "f3", name: "クグイ", parts: { core: "core_old", legs: "legs_raider", armR: "arm_rifle", armL: "arm_hook" } },
@@ -37,6 +38,20 @@ const allies = (n: number): AllyInput[] =>
     >,
   }));
 const pilots: Record<string, Pilot> = structuredClone(PILOTS);
+const mean = (xs: number[]) => xs.reduce((a, x) => a + x, 0) / xs.length;
+const se = (xs: number[]) => {
+  const m = mean(xs);
+  return Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / Math.max(1, xs.length - 1) / xs.length);
+};
+const pairedClear = (a: number[], b: number[]) => {
+  const d = a.map((x, i) => x - b[i]!);
+  return mean(d) > 1.96 * se(d);
+};
+const ci = (k: number, n: number) => {
+  const p = k / n;
+  const h = 1.96 * Math.sqrt((p * (1 - p)) / n);
+  return `${Math.round(Math.max(0, p - h) * 100)}〜${Math.round(Math.min(1, p + h) * 100)}%`;
+};
 const N = Number(process.argv[2] ?? 200);
 const C = Number(process.argv[3] ?? 200);
 const S = Number(process.argv[4] ?? 100);
@@ -48,6 +63,10 @@ lines.push(
   "",
   "避けは、読みと同じ判断に「狙われた殻は、狙った敵の届く範囲の外か離脱の升へ逃げ、離脱の升にいれば離脱する」を足した方針で、敵の狙いの予告を最大限に使う。6回目の評価が指摘した抜け道（狙われた殻を離脱させると敵の番が丸ごと空になる）を突く方針として足した。",
   "",
+  "角狙いは、読みと同じ判断の前に「白蛇の角が持ち上がっていれば角を撃ち、そうでなければ角を撃てる升へ先に回る」を足した方針で、7回目の評価が指摘した「峠は第1番に角を2発撃てば決まる」を突く方針として足した。白蛇のいない戦場では読みと同じ動きになる。",
+  "",
+  "最善は、平均がいちばん高い方針と2番目の方針の差が、同じ種どうしの差の95%信頼区間（差の平均 ± 1.96 × 標準誤差）でゼロを含まないときだけ書く。含むときは「差なし」と書き、最善の数には入れない。",
+  "",
 );
 lines.push("## 戦闘の中だけで見た価値", "");
 lines.push(
@@ -57,39 +76,48 @@ lines.push(
 lines.push(`| 戦場 | ${ALLY_POLICIES.map((p) => NAME[p]).join(" | ")} | 最善 |`, `|---|${ALLY_POLICIES.map(() => "---").join("|")}|---|`);
 const best: Record<string, number> = {};
 const worst: Record<string, number> = {};
+let ties = 0;
 for (const m of Object.values(MISSIONS)) {
-  const vals: number[] = [];
+  const runs: number[][] = [];
   const cells: string[] = [];
   for (const p of ALLY_POLICIES) {
     let esc = 0,
       lost = 0,
       loot = 0,
       left = 0;
+    const per: number[] = [];
     for (let s = 0; s < N; s++) {
       const b = createBattle(m, allies(m.allyStart.length), pilots, 100 + s, "normal");
       let g = 0;
       while (b.phase !== "ended" && g++ < 60) runAllyTurn(b, p);
-      if (b.result === "escaped") esc++;
-      lost += b.units.filter((u) => u.side === "ally" && (u.state === "down" || u.state === "stone")).length;
-      loot += b.units.filter((u) => u.side === "ally" && u.state === "out").reduce((a, u) => a + u.cargo.length, 0);
+      const e = b.result === "escaped" ? 1 : 0;
+      const l = b.units.filter((u) => u.side === "ally" && (u.state === "down" || u.state === "stone")).length;
+      const o = b.units.filter((u) => u.side === "ally" && u.state === "out").reduce((a, u) => a + u.cargo.length, 0);
       const pu = pursuers(b);
+      esc += e;
+      lost += l;
+      loot += o;
       left += pu.beasts + pu.raiders;
+      per.push(o - 2 * l - 4 * (1 - e) - 0.5 * (pu.beasts + pu.raiders));
     }
-    const v = loot / N - (2 * lost) / N - 4 * (1 - esc / N) - (0.5 * left) / N;
-    vals.push(v);
+    runs.push(per);
+    const v = mean(per);
     cells.push(
-      `${v.toFixed(2)}（帰還${((esc / N) * 100).toFixed(0)}% 荷${(loot / N).toFixed(1)} 損${(lost / N).toFixed(2)} 残${(left / N).toFixed(1)}）`,
+      `${v.toFixed(2)}±${(1.96 * se(per)).toFixed(2)}（帰還${((esc / N) * 100).toFixed(0)}% 荷${(loot / N).toFixed(1)} 損${(lost / N).toFixed(2)} 残${(left / N).toFixed(1)}）`,
     );
   }
-  const bi = vals.indexOf(Math.max(...vals));
-  const wi = vals.indexOf(Math.min(...vals));
-  best[ALLY_POLICIES[bi]!] = (best[ALLY_POLICIES[bi]!] ?? 0) + 1;
-  worst[ALLY_POLICIES[wi]!] = (worst[ALLY_POLICIES[wi]!] ?? 0) + 1;
-  lines.push(`| ${m.name} | ${cells.join(" | ")} | ${NAME[ALLY_POLICIES[bi]!]} |`);
+  const order = runs.map((r, i) => ({ i, v: mean(r) })).sort((a, b) => b.v - a.v);
+  const bi = order[0]!.i;
+  const wi = order[order.length - 1]!.i;
+  const clear = pairedClear(runs[bi]!, runs[order[1]!.i]!);
+  if (clear) best[ALLY_POLICIES[bi]!] = (best[ALLY_POLICIES[bi]!] ?? 0) + 1;
+  else ties++;
+  if (pairedClear(runs[order[order.length - 2]!.i]!, runs[wi]!)) worst[ALLY_POLICIES[wi]!] = (worst[ALLY_POLICIES[wi]!] ?? 0) + 1;
+  lines.push(`| ${m.name} | ${cells.join(" | ")} | ${clear ? NAME[ALLY_POLICIES[bi]!] : `差なし（上は${NAME[ALLY_POLICIES[bi]!]}）`} |`);
 }
 lines.push(
   "",
-  `最善になった回数: ${ALLY_POLICIES.map((p) => `${NAME[p]} ${best[p] ?? 0}`).join("、")}。最悪になった回数: ${ALLY_POLICIES.map((p) => `${NAME[p]} ${worst[p] ?? 0}`).join("、")}。`,
+  `±は平均の95%信頼区間の半幅。2番目との差がはっきりした最善: ${ALLY_POLICIES.map((p) => `${NAME[p]} ${best[p] ?? 0}`).join("、")}、差なし ${ties}。下から2番目との差がはっきりした最悪: ${ALLY_POLICIES.map((p) => `${NAME[p]} ${worst[p] ?? 0}`).join("、")}。`,
   "",
   "この表は戦闘の中で持ち帰った荷の数しか見ない。拾える物を全部拾う強欲が多くの戦場で上に来るが、積んだ荷は戦場の潮を引き寄せ、重さは次の戦場と旅の糧に響く。その先まで含めた良し悪しは次の表で測る。",
   "",
@@ -165,6 +193,7 @@ lines.push(
       bases.push(base);
     }
   const cbest: Record<string, number> = {};
+  let cties = 0;
   for (const m of Object.values(MISSIONS)) {
     const top = [...bases].sort((a, b) => (b.reached.get(m.id)?.length ?? 0) - (a.reached.get(m.id)?.length ?? 0))[0]!;
     const seeds = top.reached.get(m.id) ?? [];
@@ -172,27 +201,37 @@ lines.push(
       lines.push(`| ${m.name} | — | ${seeds.length} | ${ALLY_POLICIES.map(() => "—").join(" | ")} | 着く通しが少なく測れない |`);
       continue;
     }
-    const score: number[] = [];
+    const runs: number[][] = [];
     const cells: string[] = [];
     for (const a of ALLY_POLICIES) {
       let win = 0,
         people = 0;
+      const per: number[] = [];
       for (const s of seeds) {
         const c = newCampaign(7000 + s, "normal", top.cycle, top.echo[s]!);
         const r = autoplay(c, { ...top.p, battleBy: { [m.id]: a } }, s);
-        if (r.end === "demoEnd" && !r.flags.pass_failed) win++;
+        const w = r.end === "demoEnd" && !r.flags.pass_failed ? 1 : 0;
+        win += w;
         people += r.people;
+        per.push(w + r.people / 1000);
       }
-      score.push(win / seeds.length + people / seeds.length / 1000);
+      runs.push(per);
       cells.push(`${Math.round((win / seeds.length) * 100)}%（人${(people / seeds.length).toFixed(1)}）`);
     }
-    const bi = score.indexOf(Math.max(...score));
-    cbest[ALLY_POLICIES[bi]!] = (cbest[ALLY_POLICIES[bi]!] ?? 0) + 1;
+    const order = runs.map((r, i) => ({ i, v: mean(r) })).sort((a, b) => b.v - a.v);
+    const bi = order[0]!.i;
+    const clear = pairedClear(runs[bi]!, runs[order[1]!.i]!);
+    if (clear) cbest[ALLY_POLICIES[bi]!] = (cbest[ALLY_POLICIES[bi]!] ?? 0) + 1;
+    else cties++;
     lines.push(
-      `| ${m.name} | ${top.p.name}${top.cycle === 2 ? "（2周目）" : ""} | ${seeds.length} | ${cells.join(" | ")} | ${NAME[ALLY_POLICIES[bi]!]} |`,
+      `| ${m.name} | ${top.p.name}${top.cycle === 2 ? "（2周目）" : ""} | ${seeds.length} | ${cells.join(" | ")} | ${clear ? NAME[ALLY_POLICIES[bi]!] : `差なし（上は${NAME[ALLY_POLICIES[bi]!]}）`} |`,
     );
   }
-  lines.push("", `最善になった回数: ${ALLY_POLICIES.map((p) => `${NAME[p]} ${cbest[p] ?? 0}`).join("、")}。`, "");
+  lines.push(
+    "",
+    `2番目との差がはっきりした最善: ${ALLY_POLICIES.map((p) => `${NAME[p]} ${cbest[p] ?? 0}`).join("、")}、差なし ${cties}。`,
+    "",
+  );
 }
 
 lines.push(`## 通しの結果（${C}回ずつ）`, "");
@@ -201,8 +240,8 @@ lines.push(
   "",
 );
 lines.push(
-  `| 方針 | 勝ち | 殻を失って越えた | 潮などで途中で終わった | 平均日数 | 守った人 | 失った乗り手 | 主な敗因 |`,
-  `|---|---|---|---|---|---|---|---|`,
+  `| 方針 | 勝ち | 勝ちの95%信頼区間 | 殻を失って越えた | 潮などで途中で終わった | 平均日数 | 守った人 | 失った乗り手 | 主な敗因 |`,
+  `|---|---|---|---|---|---|---|---|---|`,
 );
 for (const p of CAMPAIGN_POLICIES) {
   let ends = 0,
@@ -232,7 +271,7 @@ for (const p of CAMPAIGN_POLICIES) {
       .map(([k, v]) => `${k} ${v}`)
       .join("、") || "—";
   lines.push(
-    `| ${p.name} | ${((ends / C) * 100).toFixed(0)}% | ${((shellless / C) * 100).toFixed(0)}% | ${(((C - ends - shellless) / C) * 100).toFixed(0)}% | ${(days / C).toFixed(1)} | ${(people / C).toFixed(1)} | ${(lost / C).toFixed(2)} | ${top} |`,
+    `| ${p.name} | ${((ends / C) * 100).toFixed(0)}% | ${ci(ends, C)} | ${((shellless / C) * 100).toFixed(0)}% | ${(((C - ends - shellless) / C) * 100).toFixed(0)}% | ${(days / C).toFixed(1)} | ${(people / C).toFixed(1)} | ${(lost / C).toFixed(2)} | ${top} |`,
   );
 }
 const out = lines.join("\n") + "\n";

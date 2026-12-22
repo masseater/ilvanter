@@ -29,6 +29,15 @@ import {
   snapshot,
   targetableSlots,
   tideForecast,
+  stoneNextTurn,
+  incomingSoon,
+  hornHidden,
+  nextRing,
+  saltArmored,
+  SALT_DMG,
+  CHIEF_AIM,
+  CHIEF_RANGE,
+  FRENZY_STRIDE,
   weapons,
   type Command,
   type Reach,
@@ -52,7 +61,7 @@ import {
   type Unit,
 } from "../../core/types.ts";
 import { mission } from "../../data/missions.ts";
-import { part } from "../../data/parts.ts";
+import { ENEMIES, part } from "../../data/parts.ts";
 import { SPEAKERS, TRAITS } from "../../data/roster.ts";
 import { BattleView, type Fx, type ViewModel } from "../../render/battleView.ts";
 import { P } from "../../render/palette.ts";
@@ -146,6 +155,17 @@ export function battleScreen(app: App): Screen {
     return best;
   };
   const activeAllies = () => b.units.filter((u) => u.side === "ally" && u.state === "active");
+  const doomedAllies = () => activeAllies().filter((u) => stoneNextTurn(b, u.x, u.y));
+  const doomNote = (u: Unit) =>
+    stoneNextTurn(b, u.x, u.y)
+      ? h(
+          "p",
+          { class: "aim-note warn doom" },
+          u.ap > 0
+            ? `この升はこの番の終わりに潮に呑まれる。動かずに番を終えると、${u.foot ? "" : "殻も"}${b.pilots[u.pilotId ?? ""]?.name ?? u.name}も石になる`
+            : `行動が尽きた。この番の終わりに、この升ごと潮に呑まれる`,
+        )
+      : null;
   const pilotName = (u: Unit) => (u.pilotId ? (b.pilots[u.pilotId]?.name ?? "") : "");
 
   const refreshForecast = () => {
@@ -229,7 +249,7 @@ export function battleScreen(app: App): Screen {
     let best: { weapon: Slot; row: number; v: number } | null = null;
     for (const w of weapons(u)) {
       if (!canAttack(b, u, w.slot, t)) continue;
-      targetableSlots(t).forEach((s, row) => {
+      targetableSlots(b, t).forEach((s, row) => {
         const v = shotValue(u, t, w.slot, s);
         if (!best || v > best.v) best = { weapon: w.slot, row, v };
       });
@@ -250,7 +270,7 @@ export function battleScreen(app: App): Screen {
     const best = bestShot(u, t);
     const keep = mode.k === "target" && mode.target === t.id ? ws.find((w) => mode.k === "target" && w.slot === mode.weapon) : undefined;
     const weapon = keep?.slot ?? best?.weapon ?? ws[0]!.slot;
-    const slots = targetableSlots(t);
+    const slots = targetableSlots(b, t);
     let row = 0;
     let bv = -1;
     slots.forEach((s, i) => {
@@ -426,12 +446,52 @@ export function battleScreen(app: App): Screen {
 
   const endTurn = () => {
     if (busy()) return;
+    const doomed = doomedAllies();
+    if (doomed.length) {
+      const who = doomed.map((u) => (u.foot ? u.name : `${u.name}（${b.pilots[u.pilotId ?? ""]?.name ?? "乗り手"}）`));
+      openDialog(
+        "confirm-end confirm-doom",
+        h("h3", null, `${who.join("、")}が潮に呑まれる`),
+        h(
+          "p",
+          null,
+          `朱の四角で囲んだ${doomed.length > 1 ? "者たち" : doomed[0]!.foot ? "者" : "殻"}は、この番の終わりに潮の来る升に立っている。番を終えると${doomed.some((u) => !u.foot) ? "殻も乗り手も" : ""}石になり、戻らない。`,
+        ),
+        h(
+          "div",
+          { class: "dlg-actions" },
+          h(
+            "button",
+            {
+              class: "btn primary",
+              onclick: () => {
+                closeDialog();
+                selectUnit(doomed[0]!.id);
+              },
+            },
+            "戻る",
+          ),
+          h(
+            "button",
+            {
+              class: "btn",
+              onclick: () => {
+                closeDialog();
+                run({ t: "endTurn" });
+              },
+            },
+            "それでも終える",
+          ),
+        ),
+      );
+      return;
+    }
     const idle = activeAllies().filter((u) => u.ap >= 2 && !u.moved && !u.foot);
     if (idle.length && !dialog.classList.contains("confirm-end") && idle.length === activeAllies().length) {
       openDialog(
         "confirm-end",
-        h("h3", null, "まだ誰も動いていない"),
-        h("p", null, `${idle.map((u) => u.name).join("、")}に行動が残っている。番を終えると潮が進む。`),
+        h("h3", null, `${idle.map((u) => u.name).join("、")}がまだ動いていない`),
+        h("p", null, "行動が2つとも残っている。番を終えると潮が進む。"),
         h(
           "div",
           { class: "dlg-actions" },
@@ -748,12 +808,56 @@ export function battleScreen(app: App): Screen {
     return [...new Set(next.filter((n): n is string => !!n))];
   };
 
+  const hornNote = (u: Unit) => {
+    if (u.ai !== "boss" || !u.parts.back || u.parts.back.hp <= 0 || !part(u.parts.back.def).tideCall) return null;
+    if (u.frenzy) return null;
+    if (u.raised === b.turn) return h("p", { class: "aim-note warn" }, "角が胴から持ち上がっている。この番だけ角を撃てる");
+    const n = nextRing(b, u);
+    return h(
+      "p",
+      { class: "aim-note" },
+      `角は胴の陰にあって撃てない。${n === null ? "もう鳴らさない" : `第${n}番の敵の番に鳴らし、第${n + 1}番だけ持ち上がる`}。角が立つうちは、ほかの部位への傷は${SALT_DMG}しか通らない`,
+    );
+  };
+
+  const enemyKind = (u: Unit): string => {
+    if (u.ai === "beast") return "白化獣";
+    if (u.ai === "keeper") return "潮守　潮の中を歩く";
+    if (u.ai === "boss")
+      return u.frenzy ? `白蛇　角を折られて狂った。歩み+${FRENZY_STRIDE}、荷を積んだ殻へ這う。脚を折れば鈍る` : "白蛇　角が潮を招く";
+    if (u.routed) return "野盗　頭を失って散った。撃たずに逃げる";
+    if (u.ai === "chief") return `野盗の頭　${CHIEF_RANGE}升以内の野盗の狙い+${CHIEF_AIM}。倒せば野盗は散る`;
+    if (u.ai === "porter") return "野盗の運び屋　撃たない。荷を担いで盤の端へ逃げる";
+    if (u.ai === "sniper") {
+      const w = weapons(u)[0]?.w;
+      return `野盗の狙撃手　動かない。${w ? `${w.min}升より近い相手は撃てない` : ""}`;
+    }
+    return "野盗";
+  };
+
   const aimNote = (u: Unit) => {
     if (u.side === "enemy") {
-      if (weapons(u).length && silent(b, u)) return h("p", { class: "aim-note" }, "重砲を構え直している。次の敵の番は撃たない");
+      if (u.routed) return h("p", { class: "aim-note" }, "散って逃げている。もう撃ってこない");
+      if (u.ai === "porter") {
+        if (u.cargo.length)
+          return h(
+            "p",
+            { class: "aim-note warn" },
+            `${u.cargo.map((x) => cargoLabel(x)).join("、")}を抱えて盤の端へ逃げる。逃げきられたら戻らない`,
+          );
+        const target = u.loot ? b.pickups.find((p) => p.id === u.loot) : undefined;
+        return h("p", { class: "aim-note" }, target ? `次の敵の番に狙う荷　${target.label}` : "狙える荷が無い");
+      }
+      if (weapons(u).length && silent(b, u))
+        return h("div", null, hornNote(u), h("p", { class: "aim-note" }, "重砲を構え直している。次の敵の番は撃たない"));
       const t = intentOf(b, u);
       const reach = `届く範囲${threatReach(b, u)}升${u.ai === "beast" ? "（二度駆けて噛む）" : weapons(u).some((w) => w.w.heavy) ? "（動かずに撃ち、撃てば一番構え直す）" : ""}`;
-      return h("p", { class: "aim-note" }, t ? `次の敵の番に狙う　${t.name}　${reach}` : `狙える殻が無い　${reach}`);
+      return h(
+        "div",
+        null,
+        hornNote(u),
+        h("p", { class: "aim-note" }, t ? `次の敵の番に狙う　${t.name}　${reach}` : `狙える殻が無い　${reach}`),
+      );
     }
     const pull = pulling(b, u)
       ? h(
@@ -763,12 +867,13 @@ export function battleScreen(app: App): Screen {
         )
       : null;
     const by = aimedAt(b, u);
-    if (!by.length) return h("div", null, h("p", { class: "aim-note" }, "次の敵の番、どの敵にも狙われていない"), pull);
+    if (!by.length) return h("div", null, doomNote(u), h("p", { class: "aim-note" }, "次の敵の番、どの敵にも狙われていない"), pull);
     const max = by.reduce((a, e) => a + Math.max(0, ...weapons(e).map((w) => shotDamage(b, e, w.w))), 0);
     const next = fallbackOf(u, by);
     return h(
       "div",
       null,
+      doomNote(u),
       h(
         "p",
         { class: "aim-note warn" },
@@ -817,13 +922,7 @@ export function battleScreen(app: App): Screen {
             "small",
             null,
             enemy
-              ? u.ai === "beast"
-                ? "白化獣"
-                : u.ai === "keeper"
-                  ? "潮守　潮の中を歩く"
-                  : u.ai === "boss"
-                    ? "白蛇　角が潮を招く"
-                    : "野盗"
+              ? enemyKind(u)
               : `${pl?.name ?? ""}${pl ? `　照準${pl.aim >= 0 ? "+" : ""}${pl.aim}　${pl.traits.map((t) => TRAITS[t].name).join("・")}` : ""}`,
           ),
         ),
@@ -851,7 +950,7 @@ export function battleScreen(app: App): Screen {
 
   const targetPanel = (u: Unit, t: Unit, weapon: Slot, row: number) => {
     const ws = weapons(u).filter((w) => canAttack(b, u, w.slot, t));
-    const slots = targetableSlots(t);
+    const slots = targetableSlots(b, t);
     const w = weaponAt(u, weapon)!;
     return h(
       "section",
@@ -908,6 +1007,7 @@ export function battleScreen(app: App): Screen {
               h("b", null, `${SLOT_NAME[s]}　${d.name}`),
               h("small", null, `${p.hp}/${d.armor}${breaks ? "　当たれば壊れる" : ""}`),
               shield ? h("small", { class: "cons warn" }, `当たっても${Math.round(SHIELD_CATCH * 100)}%は盾の腕が受ける`) : null,
+              saltArmored(t, s) ? h("small", { class: "cons warn" }, `塩の殻が受ける。角を折るまで、傷は${SALT_DMG}しか通らない`) : null,
               h(
                 "small",
                 { class: "cons" },
@@ -923,9 +1023,22 @@ export function battleScreen(app: App): Screen {
           );
         }),
       ),
+      t.ai === "boss" && t.parts.back && hornHidden(b, t, "back") && t.parts.back.hp > 0
+        ? h(
+            "p",
+            { class: "aim-note" },
+            (() => {
+              const n = nextRing(b, t);
+              return `角は胴の陰にあって撃てない。${n === null ? "もう鳴らさない" : `第${n + 1}番だけ、持ち上がった角を狙える`}`;
+            })(),
+          )
+        : null,
       h(
         "p",
         { class: "muted" },
+        stoneNextTurn(b, u.x, u.y)
+          ? h("b", { class: "red" }, `${u.name}の升はこの番の終わりに潮に呑まれる。撃てばここで止まり、乗り手ごと石になる。`)
+          : null,
         app.touch
           ? `撃つと${u.name}の${u.ap > 1 ? `行動は残り${u.ap}つとも` : "最後の行動が"}尽きる。行を押して撃つ。もう一度［撃つ］で次の的。`
           : `撃つと${u.name}の${u.ap > 1 ? `行動は残り${u.ap}つとも` : "最後の行動が"}尽きる。数字キーか行を押して撃つ。［${keyLabel(app.settings.keys.attack)}］で次の的、［${keyLabel(app.settings.keys.cancel)}］で戻る。`,
@@ -1827,6 +1940,11 @@ export function battleScreen(app: App): Screen {
         gateHi,
         hint: hint?.tile,
         aims,
+        doomed: !busy() && b.phase === "ally" ? new Set(doomedAllies().map((x) => x.id)) : undefined,
+        incoming:
+          !busy() && b.phase === "ally"
+            ? incomingSoon(b).flatMap((r) => (r.at ? [{ ...r.at, in: r.in, name: ENEMIES[r.type]?.name ?? r.type }] : []))
+            : undefined,
       };
       view.draw(vm, now);
       if (banner) {
@@ -1864,18 +1982,18 @@ export function battleScreen(app: App): Screen {
         const d = Number(e.key);
         const t = unit(mode.target);
         if (t && d >= 1 && d <= 5) {
-          const s = targetableSlots(t)[d - 1];
+          const s = targetableSlots(b, t)[d - 1];
           if (s) fireAt(s);
           return true;
         }
         if (t && (e.code === "ArrowDown" || e.code === "ArrowUp")) {
-          const n = targetableSlots(t).length;
+          const n = targetableSlots(b, t).length;
           mode.row = (mode.row + (e.code === "ArrowDown" ? 1 : -1) + n) % n;
           refreshUi();
           return true;
         }
         if (t && a === "confirm") {
-          const s = targetableSlots(t)[mode.row];
+          const s = targetableSlots(b, t)[mode.row];
           if (s) fireAt(s);
           return true;
         }
