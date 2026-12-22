@@ -5,6 +5,7 @@ import {
   buildFrame,
   consumption,
   daysUntilCaught,
+  fmtDays,
   dismantle,
   forgeCore,
   frameStats,
@@ -29,7 +30,7 @@ import {
 import { openRoute, rest, sortie, sortieOf } from "../../core/flow.ts";
 import { SLOTS, SLOT_NAME, type PartState, type Slot } from "../../core/types.ts";
 import { part } from "../../data/parts.ts";
-import { RANK_TRAITS, SPEAKERS, TRAITS } from "../../data/roster.ts";
+import { SPEAKERS, TRAITS, rankOptions } from "../../data/roster.ts";
 import { node } from "../../data/route.ts";
 import { sceneBg } from "../../core/story.ts";
 import { drawFrame } from "../../render/frameArt.ts";
@@ -80,7 +81,7 @@ export function statusStrip(c: Campaign) {
       "div",
       { class: `res tide ${days <= 2 ? "bad" : ""}` },
       h("span", null, "潮"),
-      h("b", null, days >= 20 ? "遠い" : `あと${days}日`),
+      h("b", null, days >= 20 ? "遠い" : `あと${fmtDays(days)}日`),
       h("small", null, c.flags.knows_pressure ? `1日に${tidePerDay(c).toFixed(2)}進む` : "追いつくまで"),
     ),
   );
@@ -408,7 +409,7 @@ export function hubScreen(app: App): Screen {
       c.pendingRank.shift();
       return;
     }
-    const opts = (RANK_TRAITS[Math.min(p.rank - 2, RANK_TRAITS.length - 1)] ?? []).filter((t) => !p.traits.includes(t));
+    const opts = rankOptions(p);
     if (!opts.length) {
       c.pendingRank.shift();
       return rankDialog();

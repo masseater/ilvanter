@@ -14,6 +14,7 @@ export function installDebug(app: App) {
     app,
     fps: () => app.fps(),
     tile: (x: number, y: number) => app.debugTile?.(x, y) ?? null,
+    panMax: () => app.debugPan?.() ?? 0,
     battle: () => (app.c?.stage.t === "battle" ? app.c.stage.battle : null),
     frameTimes: () => [...app.frameTimes],
     stage: () => app.c?.stage.t ?? "title",
@@ -30,7 +31,7 @@ export function installDebug(app: App) {
         if (seen % 3 === 0) app.forceSync();
       });
       app.forceSync();
-      return { end: r.end, reason: r.reason, days: r.days, battles: r.battles, path: r.path };
+      return { end: r.end, reason: r.reason, days: r.days, battles: r.battles, path: r.path, shellless: !!c.flags.pass_failed };
     },
     playUntil: (policy: number, seed: number, stage: string, mission?: string) => {
       const c = newCampaign(seed, app.settings.difficulty, 1);

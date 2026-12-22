@@ -116,6 +116,8 @@ export function weapons(u: Unit): { slot: Slot; w: WeaponDef }[] {
   return out;
 }
 
+export const SHIELD_CATCH = 0.35;
+
 export const RAM: WeaponDef = { name: "体当たり", dmg: 2, min: 1, max: 1, acc: 70, falloffFrom: 1, falloff: 0, melee: true };
 
 const walksInTide = (u: Unit) => u.ai === "keeper" || u.ai === "boss";
@@ -372,7 +374,7 @@ function damage(b: Battle, t: Unit, slot: Slot, dmg: number): { destroyed: Slot[
   let redirected: Slot | undefined;
   if (slot === "core") {
     const sh = t.parts.armL;
-    if (sh && sh.hp > 0 && part(sh.def).shield && next(b.rng) < 0.5) {
+    if (sh && sh.hp > 0 && part(sh.def).shield && next(b.rng) < SHIELD_CATCH) {
       target = "armL";
       redirected = "armL";
     }
@@ -669,7 +671,11 @@ function advanceTide(b: Battle) {
           log(b, `${pl.name}が潮に呑まれた。`, "stone");
         }
       }
-    if (p.items.some((i) => i.kind === "person")) log(b, `${p.label}が潮に呑まれた。`, "stone");
+    for (const it of p.items)
+      if (it.kind === "person") {
+        (b.peopleLost ??= []).push(it.name);
+        log(b, `${it.name}が潮に呑まれた。`, "stone");
+      }
   }
   b.pickups = b.pickups.filter((p) => !isStone(b, p.x, p.y));
   for (let i = 0; i < b.terrain.length; i++) {

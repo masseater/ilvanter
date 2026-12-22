@@ -292,7 +292,7 @@ export function settingsPanel(app: App, back: () => void): HTMLElement {
           },
         ),
       ),
-      h("div", null, h("h3", null, "キー"), keys),
+      h("div", { class: "keys-col" }, h("h3", null, "キー"), keys),
     ),
     h("button", { class: "link back", onclick: back }, "戻る"),
   );

@@ -83,17 +83,28 @@ lines.push(
 );
 
 lines.push(`## 通しの結果（${C}回ずつ）`, "");
-lines.push(`| 方針 | 完走 | 平均日数 | 守った人 | 失った乗り手 | 主な敗因 |`, `|---|---|---|---|---|---|`);
+lines.push(
+  "勝ちは「殻を連れて塩の峠を越え、森の縁に着く」こと。峠で殻を一機も連れ帰れなかった通しは、終幕に着いても「殻を失った渡り」という別の結末になるので負けに数える。",
+  "",
+);
+lines.push(
+  `| 方針 | 勝ち | 殻を失って越えた | 潮などで途中で終わった | 平均日数 | 守った人 | 失った乗り手 | 主な敗因 |`,
+  `|---|---|---|---|---|---|---|---|`,
+);
 for (const p of CAMPAIGN_POLICIES) {
   let ends = 0,
+    shellless = 0,
     days = 0,
     people = 0,
     lost = 0;
   const why: Record<string, number> = {};
   for (let s = 0; s < C; s++) {
     const r = autoplay(newCampaign(5000 + s, "normal", 1), p, s);
-    if (r.end === "demoEnd") ends++;
-    else {
+    if (r.end === "demoEnd" && !r.flags.pass_failed) ends++;
+    else if (r.end === "demoEnd") {
+      shellless++;
+      why["峠で殻を全て失った"] = (why["峠で殻を全て失った"] ?? 0) + 1;
+    } else {
       const k = `${(r.reason ?? r.end).slice(0, 14)}（${r.path[r.path.length - 1]}）`;
       why[k] = (why[k] ?? 0) + 1;
     }
@@ -108,7 +119,7 @@ for (const p of CAMPAIGN_POLICIES) {
       .map(([k, v]) => `${k} ${v}`)
       .join("、") || "—";
   lines.push(
-    `| ${p.name} | ${((ends / C) * 100).toFixed(0)}% | ${(days / C).toFixed(1)} | ${(people / C).toFixed(1)} | ${(lost / C).toFixed(2)} | ${top} |`,
+    `| ${p.name} | ${((ends / C) * 100).toFixed(0)}% | ${((shellless / C) * 100).toFixed(0)}% | ${(((C - ends - shellless) / C) * 100).toFixed(0)}% | ${(days / C).toFixed(1)} | ${(people / C).toFixed(1)} | ${(lost / C).toFixed(2)} | ${top} |`,
   );
 }
 const out = lines.join("\n") + "\n";

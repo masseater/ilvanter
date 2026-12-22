@@ -24,6 +24,7 @@ node tools/dominance.ts   # 必勝戦法がないことの集計 → docs/eviden
 node tools/playtime.ts    # 遊ぶ時間の見積もり → docs/evidence/playtime.md
 pnpm build && pnpm exec vp preview --port 4173 &
 node e2e/full.ts          # ブラウザでの通しと計測 → docs/evidence/browser.md
+node e2e/mobile.ts http://localhost:4173/ out/mobile   # スマートフォンを真似た指の操作の通し（DEV="Pixel 7" などで端末を変える）
 ```
 
 main への push で GitHub Pages に公開される（`.github/workflows/publish.yml`）。

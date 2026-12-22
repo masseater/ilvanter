@@ -1,7 +1,7 @@
 import { part } from "../data/parts.ts";
 import { PILOTS, START_FRAMES } from "../data/roster.ts";
 import { ROUTE, node } from "../data/route.ts";
-import { createBattle, type AllyInput } from "./battle.ts";
+import { createBattle, makeEnemy, type AllyInput } from "./battle.ts";
 import { mission } from "../data/missions.ts";
 import { seedRng, type RngState } from "./rng.ts";
 import type { Battle, Difficulty, Pilot, Slot } from "./types.ts";
@@ -25,6 +25,7 @@ export type MissionReport = {
   mission: string;
   result: Battle["result"];
   brought: string[];
+  recovered: string[];
   lost: string[];
   pilotsLost: string[];
   turns: number;
@@ -207,7 +208,11 @@ export function consumption(c: Campaign): number {
 
 export function daysUntilCaught(c: Campaign): number {
   const x = node(c.node).x;
-  return Math.max(0, Math.floor((x - c.tide) / tidePerDay(c)));
+  return Math.max(0, (x - c.tide) / tidePerDay(c));
+}
+
+export function fmtDays(d: number): string {
+  return d < 3 ? (Math.floor(d * 10) / 10).toFixed(1) : String(Math.floor(d));
 }
 
 export function passDays(c: Campaign, days: number): string[] {
@@ -279,6 +284,7 @@ export function startBattle(c: Campaign, missionId: string, chosen: string[]): B
   c.stats.battles++;
   const b = createBattle(m, allies, c.pilots, seed, c.difficulty);
   if (c.flags.eda_hesitates) for (const u of b.units) if (u.ai === "boss" && u.parts.back) u.parts.back.hp = 2;
+  if (missionId === "hollow" && c.relics.includes("heart")) makeEnemy(b, "keeper", 14, 1);
   return b;
 }
 
@@ -335,7 +341,7 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
             break;
           case "person":
             c.flags[`saved_${cg.id}`] = true;
-            if (cg.id !== "eda") c.res.people += 1;
+            if (cg.id !== "eda" && cg.id !== "nana") c.res.people += 1;
             brought.push(cg.name);
             break;
           case "pilot": {
@@ -353,16 +359,24 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
     }
   }
   const recovered: string[] = [];
+  const peopleLost = (b.peopleLost ?? []).map((n) => `${n}（潮に呑まれた）`);
   for (const pk of b.pickups)
     for (const it of pk.items) {
+      if (it.kind === "person") {
+        peopleLost.push(`${it.name}（連れ出せなかった）`);
+        continue;
+      }
       if (it.kind !== "part" || !it.uid || keep.has(it.uid)) continue;
       const inst = partByUid(c, it.uid);
       if (!inst) continue;
-      inst.hp = it.hp;
+      inst.hp = 0;
       keep.add(it.uid);
       recovered.push(part(it.def).name);
     }
-  if (recovered.length) brought.push(`回収班が${recovered.join("、")}を引き揚げた`);
+  for (const u of b.units)
+    if (u.side === "ally" && u.state === "stone")
+      for (const cg of u.cargo) if (cg.kind === "person") peopleLost.push(`${cg.name}（潮に呑まれた）`);
+  lost.push(...peopleLost);
   const allyUids = new Set<string>();
   for (const u of b.units) if (u.side === "ally") for (const s of SLOTS) if (u.parts[s]?.uid) allyUids.add(u.parts[s]!.uid!);
   for (const uid of allyUids)
@@ -416,6 +430,7 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
     mission: b.mission,
     result: b.result,
     brought,
+    recovered,
     lost,
     pilotsLost,
     turns: b.turn,
@@ -424,10 +439,18 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
     pursuit,
   };
   c.flags[`done_${b.mission}`] = true;
-  if (b.result === "escaped") c.flags[`escaped_${b.mission}`] = true;
+  if (b.units.some((u) => u.side === "ally" && !u.foot && u.state === "out")) c.flags[`escaped_${b.mission}`] = true;
   c.journal.push({
     day: c.day,
-    text: `${mission(b.mission).name}：${brought.length ? brought.join("、") + "を持ち帰った" : "何も持ち帰れなかった"}${lost.length ? `。${lost.join("、")}を失った` : ""}。${pursuit.length ? pursuit.join("。") + "。" : ""}`,
+    text:
+      [
+        `${mission(b.mission).name}：${brought.length ? brought.join("、") + "を持ち帰った" : "何も持ち帰れなかった"}`,
+        recovered.length ? `回収班が${recovered.join("、")}を引き揚げた` : "",
+        lost.length ? `${lost.join("、")}を失った` : "",
+        ...pursuit,
+      ]
+        .filter(Boolean)
+        .join("。") + "。",
   });
   return report;
 }
