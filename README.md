@@ -35,6 +35,8 @@ node e2e/cycle2.ts        # 終幕から二周目へ続けて確かめる → do
 node e2e/fixes.ts         # 6回目の評価の指摘を画面で確かめる → docs/evidence/fixes.md
 node e2e/fixes7.ts        # 7回目の評価の指摘を画面で確かめる → docs/evidence/fixes7.md
 node e2e/fixes8.ts        # 8回目の評価の指摘を画面で確かめる → docs/evidence/fixes8.md
+node e2e/fixes11.ts       # 11回目の評価の指摘を画面で確かめる → docs/evidence/fixes11.md
+node tools/mutate.ts 4 "" docs/evidence/mutations.md   # 仕組みを1か所ずつ壊し、テストが落ちることを確かめる
 ```
 
 main への push で GitHub Pages に公開される（`.github/workflows/publish.yml`）。

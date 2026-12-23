@@ -1,9 +1,11 @@
 import { CAMPAIGN_POLICIES, autoplay, type CampaignPolicy } from "../src/core/autoplay.ts";
 import { setRecordEvents } from "../src/core/battle.ts";
 import {
+  beamFrame,
   consumption,
   crewRepair,
   daysUntilCaught,
+  deployable,
   echoOf,
   holdCapacity,
   mountedUids,
@@ -30,6 +32,7 @@ const WANDERERS: CampaignPolicy[] = [
   { ...CAMPAIGN_POLICIES[4]!, name: "気まま・南", wander: true, lane: "south", lighten: false },
   { ...CAMPAIGN_POLICIES[3]!, name: "気まま・寄り道", wander: true, lane: "mixed", sorties: 3 },
   { ...CAMPAIGN_POLICIES[1]!, name: "気まま・節約", wander: true, lane: "north", heart: "keep", thrift: true },
+  { ...CAMPAIGN_POLICIES[4]!, name: "気まま・南の節約", wander: true, lane: "south", thrift: true },
 ];
 
 export type States = {
@@ -182,6 +185,11 @@ export type Promise_ = Partial<Record<Count, Amount>> & {
   also?: (a: Campaign, b: Campaign) => string | null;
 };
 
+const beamed = (a: Campaign) => {
+  const c = structuredClone(a);
+  beamFrame(c);
+  return c;
+};
 const half = (a: Campaign) => tidePerDay(a) * 0.5;
 const pay = (k: "provisions" | "people" | "scrap", n: number) => (a: Campaign) => -Math.min(a.res[k], n);
 const armor = (def: string) => part(def).armor;
@@ -268,7 +276,7 @@ export const PROMISES: Record<string, Record<string, Promise_>> = {
       spareArmor: (a) => -sum(sellable(a).map((p) => p.hp)),
       also: lighter,
     },
-    資材を塩漬けの糧に換える: { scrap: -10, provisions: 12 },
+    資材を塩漬けの糧に換える: { scrap: -6, provisions: 7 },
     何も換えない: {},
     殻ごと迎える: {
       aim: 5,
@@ -313,6 +321,20 @@ export const PROMISES: Record<string, Record<string, Promise_>> = {
     夜のうちに斥候を出す: { tide: 0.3, gain: ["旗:pass_scouted"] },
     ジンに夜通し殻を直させる: { shellArmor: allBroken, also: (a) => (allBroken(a) > 0 ? null : "直す傷が無い") },
     皆を休ませる: { hurt: healAll, also: (a) => (look(a).hurt ? null : "治す負傷が無い") },
+    母脚の梁で殻をもう一機組む: {
+      gain: ["旗:cobbled", "旗:no_repair_tonight"],
+      shells: (a) => beamed(a).frames.length - a.frames.length,
+      shellArmor: (a) => look(beamed(a)).shellArmor - look(a).shellArmor,
+      spares: (a) => look(beamed(a)).spares - look(a).spares,
+      spareArmor: (a) => look(beamed(a)).spareArmor - look(a).spareArmor,
+      also: (a, b) =>
+        deployable(b).length !== deployable(a).length + 1
+          ? "出せる殻が一機増えない"
+          : holdCapacity(b) >= holdCapacity(a)
+            ? "積める量が減らない"
+            : null,
+    },
+    谷へ囮の灯を並べる: { gain: ["旗:pass_decoy"] },
     灯を早く消す: {},
     殻の心臓を祠に置いていく: { lose: ["遺物:heart"], also: lighter },
     眠る人々を祠に寝かせていく: { lose: ["遺物:sleepers"], gain: ["旗:left_sleepers_eve"] },

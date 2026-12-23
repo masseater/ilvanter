@@ -594,8 +594,8 @@ describe("選んだことは戦場で約束どおりに効く", () => {
     });
 
   test("峠の見取り図があると、西の口の岩陰の潮守がいない", () => {
-    const base = run(camp(), "pass", 1);
-    const chart = run(camp({}, ["chart"]), "pass", 1);
+    const base = run(camp(), "pass", 7);
+    const chart = run(camp({}, ["chart"]), "pass", 7);
     expect(kinds(base.b).filter((k) => k === "keeper").length - kinds(chart.b).filter((k) => k === "keeper").length).toBe(1);
   });
 

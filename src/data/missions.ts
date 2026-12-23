@@ -931,11 +931,11 @@ const list: MissionDef[] = [
       { x: 16, y: 4 },
       { x: 16, y: 2 },
     ],
-    enemies: [
-      { x: 9, y: 4, type: "serpent" },
-      { x: 6, y: 2, type: "keeper" },
+    enemies: [{ x: 9, y: 4, type: "serpent" }],
+    reinforcements: [
+      { turn: 5, x: 17, y: 8, type: "keeper" },
+      { turn: 6, x: 3, y: 4, type: "keeper" },
     ],
-    reinforcements: [{ turn: 5, x: 17, y: 8, type: "keeper" }],
     pickups: [
       { x: 14, y: 7, label: "石になりかけた巡礼", items: [{ kind: "person", id: "junrei2", name: "巡礼のサキ" }] },
       { x: 10, y: 1, label: "峠の祠の糧", items: [{ kind: "supply", what: "provisions", amount: 12 }] },

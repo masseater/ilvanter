@@ -7,6 +7,10 @@ import {
   intentOf,
   pulling,
   PULL_AT,
+  LURE_AT,
+  LURE_WARN,
+  lureWeight,
+  ejectSpot,
   salvageWeight,
   silent,
   threatReach,
@@ -653,6 +657,20 @@ export function battleScreen(app: App): Screen {
               )
             : null;
         })(),
+        (() => {
+          const scent = (it: Cargo) => (it.kind === "person" || it.kind === "pilot" ? 0 : cargoWeight(it));
+          const after =
+            lureWeight(b) -
+            u.cargo.reduce((s2, it, i) => s2 + (leave.has(i) ? scent(it) : 0), 0) +
+            [...chosen].reduce((s2, i) => s2 + scent(pk.items[i]!), 0);
+          return after >= LURE_AT
+            ? h(
+                "p",
+                { class: "loadline warn" },
+                `出ている殻の荷が、人を除いて合わせて重さ${after}になる。${LURE_AT}以上のあいだ、番ごとに白化獣が1体、潮の縁へ寄ってくる`,
+              )
+            : null;
+        })(),
         h(
           "p",
           { class: `loadline ${over ? "bad" : halfWarn ? "warn" : ""}` },
@@ -1015,6 +1033,7 @@ export function battleScreen(app: App): Screen {
               shield ? h("small", { class: "cons warn" }, `当たっても${Math.round(SHIELD_CATCH * 100)}%は盾の腕が受ける`) : null,
               saltArmored(t, s) ? h("small", { class: "cons warn" }, `塩の殻が受ける。角を折るまで、傷は${SALT_DMG}しか通らない`) : null,
               lost ? h("small", { class: "cons" }, lost) : null,
+              t.ai === "boss" && s === "core" ? edaNote(t) : null,
               h(
                 "small",
                 { class: "why" },
@@ -1045,6 +1064,18 @@ export function battleScreen(app: App): Screen {
           ? `撃つと${u.name}の${u.ap > 1 ? `行動は残り${u.ap}つとも` : "最後の行動が"}尽きる。行を押して撃つ。もう一度［撃つ］で次の的。`
           : `撃つと${u.name}の${u.ap > 1 ? `行動は残り${u.ap}つとも` : "最後の行動が"}尽きる。数字キーか行を押して撃つ。［${keyLabel(app.settings.keys.attack)}］で次の的、［${keyLabel(app.settings.keys.cancel)}］で戻る。`,
       ),
+    );
+  };
+
+  const edaNote = (t: Unit) => {
+    const spot = ejectSpot(b, t);
+    if (!spot) return h("small", { class: "cons warn" }, "ここで倒すと、エダはまわりの潮に呑まれて助けられない");
+    return h(
+      "small",
+      { class: "cons" },
+      spot.x === t.x && spot.y === t.y
+        ? "ここで倒せば、エダはこの升に投げ出される。隣から背負える"
+        : "この升は次に潮に呑まれる。倒せば、エダは隣の潮の外の升へ投げ出される",
     );
   };
 
@@ -1130,6 +1161,11 @@ export function battleScreen(app: App): Screen {
         text: `部品を重さ${PULL_AT}以上積んだ殻は潮を引く。その殻の列と両隣の列の潮が番ごとに1列余分に寄る。早めに離脱するか、荷を下ろす`,
         tile: puller,
       };
+    if (lureWeight(b) >= LURE_AT && !seen("lure"))
+      return {
+        id: "lure",
+        text: `出ている殻の荷が、人を除いて合わせて重さ${LURE_AT}以上になると、匂いが潮へ流れる。${LURE_WARN}番後に、荷の一番重い殻の列へ白化獣が寄る。荷を積んだ殻から先に離脱する`,
+      };
     if (gateClosed(b) && !seen("gate"))
       return {
         id: "gate",
@@ -1171,6 +1207,7 @@ export function battleScreen(app: App): Screen {
         h("span", { class: "lbl" }, "潮"),
         h("span", null, maxAdv > 0 ? `この番の終わりに最大${maxAdv}升進む` : tideLater()),
         b.tide.pending ? h("span", { class: "red" }, "　角に招かれた列が2升進む") : null,
+        lureWeight(b) >= LURE_AT ? h("span", { class: "red" }, `　荷の匂い　重さ${lureWeight(b)}。番ごとに白化獣が寄る`) : null,
         b.tide.flood !== undefined ? h("span", { class: "red" }, `　なだれ込む潮　番ごとに＋${FLOOD_RATE}升`) : null,
         gateMendTurn(b) !== null
           ? h(

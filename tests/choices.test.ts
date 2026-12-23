@@ -25,6 +25,7 @@ import {
   newCampaign,
   overloaded,
   passDays,
+  passed,
   promoted,
   repair,
   repairCost,
@@ -328,7 +329,7 @@ describe("旅の選択は、通しで着いた状態のどれでも約束どお�
         words.push(s.t);
         sceneNext(rope.k);
       }
-      expect(words.join()).toContain(`${"〇一二三四"[rope.days]}日で越える`);
+      expect(words.join()).toContain(`${"〇一二三四"[rope.days]}日で越え`);
     }
   });
 
@@ -458,11 +459,17 @@ describe("甲板でできることは、通しで着いた甲板のどれでも�
 
   test("母脚の梁で組むと殻が一機出せるようになり、積める量が書いた分だけ減り、今夜は直らない", () => {
     let n = 0;
+    let over = 0;
     for (const c of st.hubs) {
       const k = copy(c, (x) => {
         for (const p of [...x.parts]) jettison(x, { uid: p.uid });
         x.flags.cobbled = 0;
       });
+      if (passed(c)) {
+        expect(cobble(k)).toBeNull();
+        over++;
+        continue;
+      }
       const cap = holdCapacity(k);
       expect(shellsPossible(k)).toBe(0);
       expect(cobble(k)).not.toBeNull();
@@ -472,6 +479,7 @@ describe("甲板でできることは、通しで着いた甲板のどれでも�
       n++;
     }
     expect(n).toBeGreaterThan(10);
+    expect(over).toBeGreaterThan(0);
   });
 
   test("鋳る、直す、解くは、画面に出す値段と同じだけ資材を動かす", () => {

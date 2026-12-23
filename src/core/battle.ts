@@ -106,7 +106,7 @@ export function moveRange(b: Battle, u: Unit): number {
   const pilot = u.pilotId ? b.pilots[u.pilotId] : undefined;
   if (pilot?.traits.includes("swift")) mp += TRAIT_VALUE.swift;
   if (raging(u)) mp += FRENZY_STRIDE;
-  if (load(u) * 2 > capacity(b, u)) mp -= 1;
+  if (laden(b, u)) mp -= 1;
   return Math.max(1, mp);
 }
 
@@ -187,7 +187,8 @@ export function reachable(b: Battle, u: Unit, mp = moveRange(b, u)): Reach {
       if (Math.abs(dh) > 1) continue;
       const other = unitAt(b, nx, ny);
       if (other && other.side !== u.side) continue;
-      const nc = cc + COST[t] + (dh > 0 ? 1 : 0);
+      const full = cc + COST[t] + (dh > 0 ? 1 : 0);
+      const nc = cur === start ? Math.min(full, Math.max(1, mp)) : full;
       if (nc > mp) continue;
       const ni = idx(b, nx, ny);
       const prev = best.get(ni);
@@ -300,6 +301,8 @@ export function reloading(b: Battle, a: Unit): boolean {
 }
 
 export const PULL_AT = 6;
+
+export const laden = (b: Battle, u: Unit): boolean => !u.foot && load(u) * 2 > capacity(b, u);
 
 export function salvageWeight(u: Unit): number {
   return u.cargo.reduce((s, c) => s + (c.kind === "part" || (c.kind === "relic" && c.id === "heart") ? cargoWeight(c) : 0), 0);
@@ -523,7 +526,16 @@ export function downUnit(b: Battle, u: Unit) {
     const def = ENEMIES[u.frameId ?? ""];
     addPickup(b, u.x, u.y, `${u.name}の残骸`, [...wreck, ...(def?.drops ?? [])]);
     if (u.ai === "boss") {
-      addPickup(b, u.x, u.y, "脱出したエダ", [{ kind: "person", id: "eda", name: "エダ" }]);
+      const spot = ejectSpot(b, u);
+      const at = spot ?? u;
+      addPickup(b, at.x, at.y, "脱出したエダ", [{ kind: "person", id: "eda", name: "エダ" }]);
+      log(
+        b,
+        spot
+          ? "エダが潮の外へ投げ出された。隣の升から背負って連れて帰れる。"
+          : "白蛇は潮の際で倒れた。エダのまわりは、この番の終わりに潮に呑まれる。",
+        "warn",
+      );
       b.tide.flood = b.turn + 1;
       log(b, `白蛇の従えていた潮が、峠へ流れ込む。第${b.turn + 1}番の終わりから、潮は番ごとに${FLOOD_RATE}升多く進む。`, "warn");
     }
@@ -544,16 +556,24 @@ export function downUnit(b: Battle, u: Unit) {
   log(b, `${u.name}が倒れた。`, "warn");
 }
 
+const around = (x: number, y: number) => [
+  { x, y },
+  ...DIRS4.map(([dx, dy]) => ({ x: x + dx, y: y + dy })),
+  { x: x + 1, y: y + 1 },
+  { x: x - 1, y: y - 1 },
+  { x: x + 1, y: y - 1 },
+  { x: x - 1, y: y + 1 },
+];
+
+export function ejectSpot(b: Battle, u: Unit): { x: number; y: number } | null {
+  const front = tideForecast(b, 1);
+  const open = (c: { x: number; y: number }) =>
+    inside(b, c.x, c.y) && c.x < front[c.y]! && !IMPASSABLE[terrainAt(b, c.x, c.y)] && (unitAt(b, c.x, c.y) ?? u) === u;
+  return around(u.x, u.y).find(open) ?? null;
+}
+
 export function freeNear(b: Battle, x: number, y: number): { x: number; y: number } | null {
-  const cand = [
-    { x, y },
-    ...DIRS4.map(([dx, dy]) => ({ x: x + dx, y: y + dy })),
-    { x: x + 1, y: y + 1 },
-    { x: x - 1, y: y - 1 },
-    { x: x + 1, y: y - 1 },
-    { x: x - 1, y: y + 1 },
-  ];
-  for (const c of cand)
+  for (const c of around(x, y))
     if (inside(b, c.x, c.y) && !IMPASSABLE[terrainAt(b, c.x, c.y)] && !unitAt(b, c.x, c.y) && !isStone(b, c.x, c.y)) return c;
   return null;
 }
@@ -1064,6 +1084,7 @@ export function endAllyPhase(b: Battle) {
   if (ended(b)) return;
   b.turn++;
   spawnReinforcements(b);
+  lure(b);
   setAims(b);
   for (const u of b.units)
     if (u.side === "ally" && u.state === "active") {
@@ -1091,6 +1112,26 @@ export function incomingSoon(b: Battle, within = 2): (Incoming & { at: { x: numb
   return b.incoming
     .filter((r) => r.turn > b.turn && r.turn <= b.turn + within)
     .map((r) => ({ ...r, in: r.turn - b.turn, at: arrivalSpot(b, r, tideForecast(b, r.turn - b.turn)) }));
+}
+
+export const LURE_AT = 6;
+export const LURE_WARN = 2;
+
+export function lureWeight(b: Battle): number {
+  return b.units
+    .filter((u) => u.side === "ally" && u.state === "active" && !u.foot)
+    .reduce((s, u) => s + u.cargo.reduce((a, c) => a + (c.kind === "person" || c.kind === "pilot" ? 0 : cargoWeight(c)), 0), 0);
+}
+
+function lure(b: Battle) {
+  if (lureWeight(b) < LURE_AT) return;
+  const heaviest = b.units
+    .filter((u) => u.side === "ally" && u.state === "active" && !u.foot && u.cargo.length)
+    .sort((a, z) => load(z) - load(a))[0];
+  if (!heaviest) return;
+  const turn = b.turn + LURE_WARN;
+  b.incoming.push({ turn, x: b.w - 1, y: heaviest.y, type: "beast_lured" });
+  log(b, `積んだ荷の匂いが潮へ流れた。第${turn}番、${heaviest.name}のいる列の潮の縁に白化獣が寄ってくる。`, "warn");
 }
 
 function spawnReinforcements(b: Battle) {
