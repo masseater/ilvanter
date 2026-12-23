@@ -245,7 +245,8 @@ describe("塩の峠は素通りできない", () => {
     const shell = b.units.find((u) => u.side === "ally" && !u.foot)!;
     const rifle = weaponAt(shell, "armR")!;
     expect(hitDamage(b, shell, rifle, boss, "core")).toBe(1);
-    expect(stride(b, boss)).toBe(moveRange(b, boss));
+    const calm = moveRange(b, boss);
+    expect(stride(b, boss)).toBe(calm);
     boss.raised = b.turn;
     boss.parts.back!.hp = 1;
     shell.x = boss.x + 3;
@@ -256,9 +257,10 @@ describe("塩の峠は素通りできない", () => {
     }
     expect(boss.frenzy).toBe(true);
     expect(hitDamage(b, shell, rifle, boss, "core")).toBe(rifle.dmg);
-    expect(stride(b, boss)).toBe(moveRange(b, boss) + FRENZY_STRIDE);
+    expect(stride(b, boss)).toBe(calm + FRENZY_STRIDE);
+    expect(moveRange(b, boss)).toBe(calm + FRENZY_STRIDE);
     boss.parts.legs!.hp = 0;
-    expect(stride(b, boss)).toBe(moveRange(b, boss));
+    expect(moveRange(b, boss)).toBeLessThanOrEqual(calm);
   });
 
   test("エダの手紙を読み上げると、角は一度しか鳴らない", () => {

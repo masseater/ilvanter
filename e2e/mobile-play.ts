@@ -63,6 +63,7 @@ const stats = {
   steps: 0,
   walkOnCargo: 0,
   doomConfirms: 0,
+  cobbled: 0,
   missions: [] as string[],
 };
 
@@ -331,6 +332,11 @@ for (let i = 0; i < 3000; i++) {
   if (st === "deploy") {
     stats.missions.push(String((await ev<{ stage: { mission: string } }>("campaign")).stage.mission));
     await snap(`deploy-${stats.missions.at(-1)}`);
+    if (await tapText(".beam-box button", "母脚の梁で殻を組む")) {
+      stats.cobbled++;
+      await wait(500);
+      await snap("cobbled");
+    }
     await tapText("button", "出撃");
     await wait(2500);
     continue;
@@ -357,6 +363,12 @@ for (let i = 0; i < 3000; i++) {
       if (!(await fix.count())) break;
       await fix.first()[T]();
       await wait(200);
+    }
+    if (await page.locator(".beam-box").count()) await snap("beam-hub");
+    if (await tapText(".beam-box button", "母脚の梁で殻を組む")) {
+      stats.cobbled++;
+      await wait(400);
+      continue;
     }
     const plan = await ev<string>("hubPlan", policy);
     const label = { rest: "一日休む", gather: "糧を集める", sortie: "寄り道" }[plan as "rest"];

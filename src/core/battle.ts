@@ -110,6 +110,7 @@ export function moveRange(b: Battle, u: Unit): number {
   if (back && back.hp > 0) mp += part(back.def).mp ?? 0;
   const pilot = u.pilotId ? b.pilots[u.pilotId] : undefined;
   if (pilot?.traits.includes("swift")) mp += 1;
+  if (raging(u)) mp += FRENZY_STRIDE;
   if (load(u) * 2 > capacity(b, u)) mp -= 1;
   return Math.max(1, mp);
 }
@@ -396,11 +397,12 @@ export function gateMendTurn(b: Battle): number | null {
 }
 
 export const RING_EVERY = 3;
+export const PROVOKED_EVERY = 2;
 
 export function nextRing(b: Battle, u: Unit): number | null {
   if (u.ai !== "boss" || u.state !== "active" || u.frenzy || !intact(u, "back") || !part(u.parts.back!.def).tideCall) return null;
   if (b.ringLimit !== undefined && (u.rings ?? 0) >= b.ringLimit) return null;
-  const call = Math.max(b.turn, b.tide.lastCall + RING_EVERY);
+  const call = Math.max(b.turn, b.tide.lastCall + (provoked(b, u) ? PROVOKED_EVERY : RING_EVERY));
   const mend = gateMendTurn(b);
   return mend === null ? call : Math.min(call, mend);
 }
@@ -492,7 +494,7 @@ export function downUnit(b: Battle, u: Unit) {
     } else if (c.kind === "person") {
       addPickup(b, u.x, u.y, `落ちた${c.name}`, [c]);
       log(b, `${c.name}が地面に落ちた。隣の殻で拾い直せる。潮に呑まれれば戻らない。`, "warn");
-    } else addPickup(b, u.x, u.y, "落ちた荷", [c]);
+    } else addPickup(b, u.x, u.y, `落ちた${cargoLabel(c, b.pilots)}`, [c]);
   }
   u.cargo = [];
   log(b, `${u.name}が倒れた。`, "warn");
@@ -751,12 +753,17 @@ export function apply(b: Battle, c: Command): string | null {
       u.facing = Math.atan2(c.y - u.y, c.x - u.x);
       b.stats.shots++;
       b.stats.hits++;
+      const before = b.gateHit;
+      b.gateHit = b.turn;
       emit(b, { t: "gate", unit: u.id, cells: [{ x: c.x, y: c.y }], dmg: w.dmg, fell });
       log(
         b,
         fell ? `${u.name}の${w.name}が塩の門を崩した。殻が通れる。` : `${u.name}の${w.name}が塩の門を削った。残り${b.pillarHp[i]}。`,
         fell ? "hit" : "info",
       );
+      const boss = b.units.find((o) => o.state === "active" && provoked(b, o));
+      if (boss && before !== b.turn && nextRing(b, boss) === b.turn)
+        log(b, "門を撃たれた白蛇が角へ力を溜めた。この番の終わりに鳴らし、次の番は角が撃てる。", "warn");
       return null;
     }
     case "pull": {
@@ -813,7 +820,7 @@ export function apply(b: Battle, c: Command): string | null {
         return null;
       }
       u.cargo.splice(c.index, 1);
-      addPickup(b, u.x, u.y, "置いた荷", [it]);
+      addPickup(b, u.x, u.y, `置いた${cargoLabel(it, b.pilots)}`, [it]);
       emit(b, { t: "drop", unit: u.id, pickup: `p${b.seq}` });
       log(b, `${u.name}が${cargoLabel(it, b.pilots)}を置いた。`, "info");
       return null;
@@ -1153,6 +1160,7 @@ export function createBattle(
   for (const e of m.enemies) {
     const u = makeEnemy(b, e.type, e.x, e.y);
     if (e.want) u.want = e.want;
+    if (u.ai === "chief") u.home = { x: e.x, y: e.y };
   }
   for (const p of m.pickups) addPickup(b, p.x, p.y, p.label, structuredClone(p.items), p.id);
   setAims(b);
@@ -1167,6 +1175,11 @@ export function aimOf(b: Battle, e: Unit): Unit | undefined {
 }
 
 export const FRENZY_STRIDE = 2;
+export const CHIEF_ROAM = 2;
+
+export function provoked(b: Battle, e: Unit): boolean {
+  return e.ai === "boss" && !e.frenzy && b.gateHit === b.turn && intact(e, "back");
+}
 
 export function raging(e: Unit): boolean {
   return !!e.frenzy && intact(e, "legs");
@@ -1174,7 +1187,7 @@ export function raging(e: Unit): boolean {
 
 export function stride(b: Battle, e: Unit): number {
   if (e.ai === "beast") return moveRange(b, e) * 2;
-  if (raging(e)) return moveRange(b, e) + FRENZY_STRIDE;
+  if (e.ai === "chief") return Math.min(moveRange(b, e), CHIEF_ROAM + (e.home ? cheb(e.x, e.y, e.home.x, e.home.y) : 0));
   if (e.ai === "sniper") return 0;
   const ws = weapons(e);
   if (ws.length && ws.every((w) => w.w.heavy)) return 0;

@@ -57,7 +57,7 @@ export const SORTIE_TIDE = 0.5;
 
 export function sortie(c: Campaign) {
   const s = sortieOf(c);
-  if (c.stage.t !== "hub" || !s) return;
+  if (c.stage.t !== "hub" || !s || !deployable(c).length) return;
   c.flags[`sortie_${c.node}`] = true;
   c.flags[`sortie_${s.mission}`] = true;
   c.flags.sorties = Number(c.flags.sorties ?? 0) + 1;
@@ -121,10 +121,6 @@ export function deploy(c: Campaign, frames: string[]) {
   if (st.t !== "deploy") return;
   const ok = deployable(c).map((d) => d.frame.id);
   const chosen = frames.filter((f) => ok.includes(f));
-  if (!ok.length) {
-    c.stage = { t: "gameOver", reason: "出せる殻が、もう一機も無い。" };
-    return;
-  }
   if (!chosen.length) return;
   const battle = startBattle(c, st.mission, chosen);
   c.stage = { t: "battle", mission: st.mission, after: st.after, battle };
