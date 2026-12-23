@@ -24,7 +24,7 @@ const list: Scene[] = [
         else: [
           { s: "haru", t: "ロクは……。" },
           { s: "jin", t: "数えるのは後だ。歩け。" },
-          { do: { set: { lost_roku: true }, journal: "前哨の作業員ロクを置いてきた。" } },
+          { do: { journal: "前哨の作業員ロクを置いてきた。" } },
         ],
       },
       { s: N, t: "振り返ると、前哨の見張り塔が白く固まっていくところだった。" },
@@ -57,7 +57,7 @@ const list: Scene[] = [
       {
         if: { flag: "saved_roku" },
         then: [{ s: "roku", t: "……助かった。今度は間に合ったな。" }],
-        else: [{ s: "haru", t: "ロク……。" }, { do: { set: { lost_roku: true } } }],
+        else: [{ s: "haru", t: "ロク……。" }],
       },
       {
         if: { flag: "echo_oto" },
@@ -75,7 +75,7 @@ const list: Scene[] = [
         ],
       },
       { s: "sayo", t: "西へ渡る。積めるものだけ積んで。" },
-      { do: { set: { knows_oldroad: true }, journal: "二度目の朝。南の旧道のことを思い出した。" } },
+      { do: { journal: "二度目の朝。南の旧道のことを思い出した。" } },
       { end: "hub" },
     ],
   },
@@ -91,12 +91,12 @@ const list: Scene[] = [
       },
       { battle: "quarry" },
       {
-        if: { all: [{ alive: "sou" }, { hasPart: "core_old" }] },
+        if: { all: [{ alive: "sou" }, { not: { seated: "sou" } }, { hasPart: "core_old" }] },
         then: [{ s: "sou", t: "胴が手に入ったなら、俺の殻が組める。……組めるよな、ジン。" }],
         else: [
           {
-            if: { alive: "sou" },
-            then: [{ s: "sou", t: "胴は野盗の荷車か。……俺の殻は、また先だな。" }],
+            if: { all: [{ alive: "sou" }, { not: { seated: "sou" } }] },
+            then: [{ s: "sou", t: "胴は持ち帰れなかったか。……俺の殻は、また先だな。" }],
           },
         ],
       },
@@ -115,10 +115,7 @@ const list: Scene[] = [
         choice: [
           {
             label: "{do:days}日休む（負傷が癒え、湧き水で糧が増える）",
-            then: [
-              { do: { days: 1, give: { provisions: 9 }, set: { rested_spring: true } } },
-              { s: "sayo", t: "ありがとう。皆、久しぶりに笑ってた。" },
-            ],
+            then: [{ do: { days: 1, give: { provisions: 9 } } }, { s: "sayo", t: "ありがとう。皆、久しぶりに笑ってた。" }],
           },
           { label: "すぐに発つ", then: [{ s: "sayo", t: "……そうね。潮は待たない。" }] },
         ],
@@ -180,16 +177,13 @@ const list: Scene[] = [
           {
             label: "断り、糧を分ける",
             then: [
-              { do: { give: { provisions: -6 }, set: { refused_refugees: true }, journal: "ニレの集落に糧を分け、人は乗せなかった。" } },
+              { do: { give: { provisions: -6 }, journal: "ニレの集落に糧を分け、人は乗せなかった。" } },
               { s: "elder", t: "……恩に着る。" },
             ],
           },
           {
             label: "断る",
-            then: [
-              { do: { set: { refused_refugees: true, cold: true }, journal: "ニレの集落の頼みを断った。" } },
-              { s: "elder", t: "そうか。渡りも楽ではないな。" },
-            ],
+            then: [{ do: { journal: "ニレの集落の頼みを断った。" } }, { s: "elder", t: "そうか。渡りも楽ではないな。" }],
           },
         ],
       },
@@ -323,7 +317,13 @@ const list: Scene[] = [
           { s: "jin", t: "継いだ。母脚の右の三番脚が、やっと真っ直ぐ伸びる。甲板に積める量が増えたぞ。" },
           { do: { journal: "操車場から母脚の替えの関節を持ち帰り、積める量が増えた。" } },
         ],
-        else: [{ s: "jin", t: "関節は倉に置いたままか。……まあいい。命の方が軽くて済む。" }],
+        else: [
+          {
+            if: { flag: "robbed_joint" },
+            then: [{ s: "jin", t: "関節は野盗の背か。……追うな。あの重さを担いで逃げた奴に、潮が先に追いつく。" }],
+            else: [{ s: "jin", t: "関節は持ち帰れなかったか。……まあいい。命の方が軽くて済む。" }],
+          },
+        ],
       },
       {
         if: { flag: "saved_yui" },
@@ -345,7 +345,7 @@ const list: Scene[] = [
           {
             choice: [
               {
-                label: "測潮器を外して積む（背に付ければ{#sight:back_gauge}番先の潮が見える）",
+                label: "測潮器を外して積む（背に付ければ潮の予告が{#sight:base}番先から{#sight:back_gauge}番先まで延びる）",
                 then: [{ do: { part: { def: "back_gauge", hp: 3 }, journal: "空の灯台から、オトの測潮器を外して積んだ。" } }],
               },
               { label: "置いていく", then: [{ s: "oto", t: "そうか。灯台にも、目は残しておくか。" }] },
@@ -374,7 +374,7 @@ const list: Scene[] = [
                 ],
               },
               {
-                label: "測潮器を譲ってもらう（背に付ければ{#sight:back_gauge}番先の潮が見える）",
+                label: "測潮器を譲ってもらう（背に付ければ潮の予告が{#sight:base}番先から{#sight:back_gauge}番先まで延びる）",
                 if: { provisions: 6 },
                 then: [
                   { do: { give: { provisions: -6 }, part: { def: "back_gauge", hp: 3 }, journal: "潮見の灯台で、測潮器を糧と換えた。" } },
@@ -420,15 +420,21 @@ const list: Scene[] = [
       },
       { s: "haru", t: "潮守、荷にも人にも見向きしなかった。まっすぐ殻に来た。" },
       {
-        if: { flag: "took_refugees" },
-        then: [{ s: "tou", t: "村が……みんな、まだ掘ってたのに。" }],
-        else: [
+        if: { swallowed: "elm" },
+        then: [
           {
-            if: { visited: "elm" },
-            then: [{ s: "haru", t: "ニレの集落、もう見えない。" }],
-            else: [{ s: "haru", t: "東の灯、ひとつも残ってない。寄らなかった集落も、今ごろは白い。" }],
+            if: { flag: "took_refugees" },
+            then: [{ s: "tou", t: "村が……みんな、まだ掘ってたのに。" }],
+            else: [
+              {
+                if: { visited: "elm" },
+                then: [{ s: "haru", t: "ニレの集落、もう見えない。" }],
+                else: [{ s: "haru", t: "東の灯、ひとつも残ってない。寄らなかった集落も、今ごろは白い。" }],
+              },
+            ],
           },
         ],
+        else: [{ s: "haru", t: "東に、まだ灯が見える。……潮は、あの灯のすぐ手前まで来てる。" }],
       },
       { s: "jin", t: "潮は殻を追う。古い殻が多いほど、潮はそこへ寄る。……昔の渡りの記録にあった。迷信だと思ってた。" },
       {
@@ -441,14 +447,14 @@ const list: Scene[] = [
               {
                 label: "心臓を積んだまま行く（積める量は多いが、潮が速い）",
                 then: [
-                  { do: { set: { heart_kept: true }, journal: "潮を呼ぶと知りながら、殻の心臓を積んだ。" } },
+                  { do: { journal: "潮を呼ぶと知りながら、殻の心臓を積んだ。" } },
                   { s: "jin", t: "分かった。積める量は増えるが、潮も速くなる。急げ。" },
                 ],
               },
               {
                 label: "心臓を窪地に捨てていく（潮は遅くなるが、積める量が減る）",
                 then: [
-                  { do: { drop: "heart", set: { heart_dropped: true }, journal: "殻の心臓を窪地に捨てた。" } },
+                  { do: { drop: "heart", journal: "殻の心臓を窪地に捨てた。" } },
                   { s: "haru", t: "……もったいない。でも、正しいと思う。" },
                 ],
               },
@@ -566,10 +572,10 @@ const list: Scene[] = [
       {
         choice: [
           {
-            label: "予備の部位をすべて糧に換える（部位ごとに糧＋{#do:sellSpares}。甲板が軽くなる）",
-            if: { spare: true },
+            label: "売れる予備の部位をすべて糧に換える（部位ごとに糧＋{#do:sellSpares}。甲板が軽くなる）",
+            if: { spare: "value" },
             then: [
-              { do: { sellSpares: 4, journal: "灰の宿場で、予備の部位をすべて糧に換えた。" } },
+              { do: { sellSpares: 4, journal: "灰の宿場で、売れる予備の部位をすべて糧に換えた。" } },
               { s: "matsu", t: "いい目利きだね。重いものは、重く思う人が持てばいい。" },
             ],
           },
@@ -586,19 +592,19 @@ const list: Scene[] = [
       },
       { s: "matsu", t: "裏の小屋に、五番渡りの最後の乗り手がいる。殻ごと連れて行ってくれって、毎日言ってるよ。" },
       { s: "kunugi", t: "クヌギだ。殻の名は鉄背。足は遅いが、荷はよく担ぐ。" },
-      { s: "jin", t: "重い殻は潮を呼ぶ。……分かってて言ってるな。" },
+      { s: "jin", t: "五番渡りの胴は、殻に組んであっても潮を呼ぶ。……分かってて言ってるな。" },
       { s: "kunugi", t: "分かってる。五番渡りが呑まれたのも、それだ。それでも、こいつを置いていけば俺の渡りは終わる。" },
       {
         choice: [
           {
-            label: "殻ごと迎える（クヌギと鉄背が加わる。殻が重く、潮が速まる）",
+            label: "殻ごと迎える（クヌギと鉄背が加わる。鉄背の胴が潮を呼び、潮が一日に{#pull:core_iron}速まる）",
             then: [
               {
                 do: {
                   join: "kunugi",
                   frame: {
                     name: "鉄背",
-                    parts: { core: "core_old", legs: "legs_quad", armR: "arm_cannon", armL: "arm_shield" },
+                    parts: { core: "core_iron", legs: "legs_quad", armR: "arm_cannon", armL: "arm_shield" },
                     pilot: "kunugi",
                   },
                   set: { kunugi_shell: true },
@@ -618,7 +624,7 @@ const list: Scene[] = [
           },
           {
             label: "断る",
-            then: [{ do: { set: { left_kunugi: true } } }, { s: "kunugi", t: "なら、俺はここで潮を待つ。鉄背と一緒にな。" }],
+            then: [{ s: "kunugi", t: "なら、俺はここで潮を待つ。鉄背と一緒にな。" }],
           },
         ],
       },
@@ -695,7 +701,6 @@ const list: Scene[] = [
                   relic: "sleepers",
                   halfDay: true,
                   give: { provisions: -2 },
-                  set: { carried_sleepers: true },
                   journal: "石の行列から三人を甲板に載せた。",
                 },
               },
@@ -706,16 +711,13 @@ const list: Scene[] = [
           {
             label: "地図だけを借りていく",
             then: [
-              { do: { relic: "chart", set: { took_chart: true }, journal: "石の行列の子から、峠の見取り図を借りた。" } },
+              { do: { relic: "chart", journal: "石の行列の子から、峠の見取り図を借りた。" } },
               { s: "haru", t: "ごめんね。借りていくね。……返しに来るから。" },
             ],
           },
           {
             label: "手を合わせて先へ進む",
-            then: [
-              { do: { set: { prayed_procession: true } } },
-              { s: "jin", t: "渡りは前にしか進めん。……だが、この列のことは帳面に書いておく。" },
-            ],
+            then: [{ s: "jin", t: "渡りは前にしか進めん。……だが、この列のことは帳面に書いておく。" }],
           },
         ],
       },
@@ -757,6 +759,10 @@ const list: Scene[] = [
         s: "jin",
         t: "あの角だ。あれが鳴ると、潮が寄ってくる。折れば止まるはずだ。……ふだんは胴の陰に畳んでいる。鳴らした次の番だけ持ち上がる。",
       },
+      {
+        s: "jin",
+        t: "潮はあいつに従ってる。あいつが膝を折れば、従う相手を失った潮が峠へなだれ込むぞ。倒すなら、走る脚を残しておけ。",
+      },
       { s: "jin", t: "西の口も見ろ。塩が門になって塞いでいる。角が鳴るたびに立ち直るなら、角を折るか、門を砕いて駆け抜けるかだ。" },
       {
         s: "jin",
@@ -790,9 +796,22 @@ const list: Scene[] = [
         if: { not: { flag: "escaped_pass" } },
         then: [
           { s: N, t: "殻は一機も峠の西へ戻らなかった。" },
-          { s: N, t: "母脚は白蛇の角の音を背に、石になりかけた斜面を這うように越えた。最後尾の幕が、白く固まって剥がれ落ちた。" },
+          {
+            if: { any: [{ flag: "horn_broken" }, { flag: "serpent_down" }] },
+            then: [
+              {
+                s: N,
+                t: "角の音はもうしない。それでも潮は寄せてきた。母脚は石になりかけた斜面を這うように越え、最後尾の幕が白く固まって剥がれ落ちた。",
+              },
+            ],
+            else: [{ s: N, t: "母脚は白蛇の角の音を背に、石になりかけた斜面を這うように越えた。最後尾の幕が、白く固まって剥がれ落ちた。" }],
+          },
           { s: "sayo", t: "……{do:people}人。数えたくない数を、数えた。" },
-          { s: "jin", t: "殻のいない渡りは、ただの歩く町だ。次に潮守が来たら、守るものが無い。" },
+          {
+            if: { flag: "pass_reserve" },
+            then: [{ s: "jin", t: "残ったのは、甲板に置いてきた殻だけだ。峠に降りた殻は、一機も自分の脚で戻らなかった。" }],
+            else: [{ s: "jin", t: "殻のいない渡りは、ただの歩く町だ。次に潮守が来たら、守るものが無い。" }],
+          },
           {
             do: {
               give: { people: -10 },
@@ -807,7 +826,7 @@ const list: Scene[] = [
         then: [
           { s: "sayo", t: "……生きてた。" },
           { s: "eda", t: "石の中でも、夢は見る。……峠の向こうの森で、潮守が待ってる。" },
-          { s: "eda", t: "姉さん。わたしを運んだ分、潮はまた近づくわよ。" },
+          { s: "eda", t: "姉さん。殻を運ぶかぎり、潮はまた近づくわよ。" },
           { do: { journal: "白蛇の乗り手エダを連れ帰った。" } },
         ],
         else: [
@@ -857,7 +876,6 @@ const list: Scene[] = [
           {
             label: "野盗を追い払い、残った人を連れ出す（戦闘）",
             then: [
-              { do: { set: { helped_wreck: true } } },
               { battle: "wreck" },
               {
                 if: { any: [{ flag: "saved_fumi" }, { flag: "saved_kuro" }] },
@@ -882,7 +900,6 @@ const list: Scene[] = [
                 do: {
                   part: { def: "core_std", hp: 6 },
                   tide: 0.5,
-                  set: { stripped_wreck: true },
                   journal: "倒れた六番渡りから、夜のうちに胴を剥がした。甲板の人は置いていった。",
                 },
               },
@@ -893,7 +910,7 @@ const list: Scene[] = [
           },
           {
             label: "関わらずに先へ進む",
-            then: [{ do: { set: { passed_wreck: true } } }, { s: "haru", t: "……ごめんなさい。" }],
+            then: [{ s: "haru", t: "……ごめんなさい。" }],
           },
         ],
       },
@@ -913,20 +930,22 @@ const list: Scene[] = [
           {
             label: "種の箱を積む",
             then: [
-              { do: { relic: "seeds", set: { carried_seeds: true }, journal: "潮を拝む寺から、種の箱を預かった。" } },
+              { do: { relic: "seeds", journal: "潮を拝む寺から、種の箱を預かった。" } },
               { s: "sui", t: "ありがとう。芽が出たら、一粒でいい、この崖に返してくれ。" },
             ],
           },
           {
-            label: "寺で一晩休む",
+            label: "寺で一晩休む（負傷が癒え、殻の傷もふさがる。潮が近づく）",
+            if: { any: [{ injured: true }, { damaged: true }] },
+            why: "負傷した乗り手も、殻の傷も無い",
             then: [
-              { do: { heal: true, tide: 0.5, set: { rested_temple: true }, journal: "潮を拝む寺で一晩休んだ。" } },
+              { do: { heal: true, repairAll: "worn", tide: 0.5, journal: "潮を拝む寺で一晩休んだ。" } },
               { s: "sayo", t: "経の声を聞きながら眠ったの、初めて。" },
             ],
           },
           {
             label: "断って先へ進む",
-            then: [{ do: { set: { left_seeds: true } } }, { s: "sui", t: "そうか。次の渡りを待とう。……潮より先に来てくれればいいが。" }],
+            then: [{ s: "sui", t: "そうか。次の渡りを待とう。……潮より先に来てくれればいいが。" }],
           },
         ],
       },
@@ -968,8 +987,9 @@ const list: Scene[] = [
           },
           {
             label: "塩湯で乗り手の傷を癒やす（半日かかる）",
+            if: { injured: true },
             then: [
-              { do: { heal: true, halfDay: true, set: { salt_bath: true }, journal: "塩田の村の塩湯で、乗り手の傷を癒やした。" } },
+              { do: { heal: true, halfDay: true, journal: "塩田の村の塩湯で、乗り手の傷を癒やした。" } },
               { s: N, t: "湯気の中で、乗り手たちの傷が塩に洗われていった。半日、誰も口をきかなかった。" },
             ],
           },
@@ -1023,7 +1043,7 @@ const list: Scene[] = [
       {
         choice: [
           {
-            label: "夜のうちに斥候を出す（峠の潮守が{#term:scoutKeepers}体減る）",
+            label: "夜のうちに斥候を出す（峠の潮守が{#term:scoutKeepers}体減る。待つあいだに潮が近づく）",
             if: { not: { flag: "pass_scouted" } },
             why: "峠の道はもう知っている",
             then: [
@@ -1035,15 +1055,21 @@ const list: Scene[] = [
             ],
           },
           {
-            label: "ジンに夜通し殻を直させる（すべての部位が直る）",
+            label: "ジンに夜通し殻を直させる（殻に付けた部位が、壊れたものまですべて直る）",
+            if: { damaged: "broken" },
             then: [
-              { do: { repairAll: true, journal: "峠の前夜、ジンが夜通し殻を直した。" } },
+              { do: { repairAll: "broken", journal: "峠の前夜、ジンが夜通し殻を直した。" } },
               { s: "jin", t: "……朝までには間に合わせる。手元を照らしてくれ。" },
             ],
           },
           {
             label: "皆を休ませる（全員の負傷が治る）",
+            if: { injured: true },
             then: [{ do: { heal: true, journal: "峠の前夜、皆を早く休ませた。" } }, { s: "sayo", t: "久しぶりに、皆が眠ってる。" }],
+          },
+          {
+            label: "灯を早く消す（何もしない）",
+            then: [{ s: "jin", t: "そうか。朝まで、峠の風の音だけ聞いてろ。" }],
           },
         ],
       },
@@ -1057,7 +1083,7 @@ const list: Scene[] = [
                 label: "殻の心臓を祠に置いていく",
                 if: { relic: "heart" },
                 then: [
-                  { do: { drop: "heart", set: { left_heart_eve: true }, journal: "殻の心臓を、峠の麓の祠に置いた。" } },
+                  { do: { drop: "heart", journal: "殻の心臓を、峠の麓の祠に置いた。" } },
                   { s: "sayo", t: "脈が、遠ざかっていく。……いつか取りに戻るわ。" },
                 ],
               },
@@ -1091,7 +1117,10 @@ const list: Scene[] = [
     steps: [
       {
         if: { flag: "pass_failed" },
-        then: [{ s: N, t: "七番渡りは、殻を一機も連れずに塩の森の縁に着いた。甲板の格納は、空の架台だけが鳴っていた。" }],
+        then: [
+          { s: N, t: "七番渡りは、峠に降りた殻を失って、塩の森の縁に着いた。" },
+          { if: { not: { flag: "pass_reserve" } }, then: [{ s: N, t: "甲板の格納では、動かない架台だけが鳴っていた。" }] },
+        ],
         else: [{ s: N, t: "七番渡りは、塩の森の縁に着いた。" }],
       },
       { s: N, t: "白い木々の間に、石になった人影が立っている。どれも西を向いていた。" },
@@ -1169,7 +1198,7 @@ const list: Scene[] = [
         ],
       },
       {
-        if: { all: [{ flag: "kunugi_shell" }, { not: { flag: "fell_pass_鉄背" } }] },
+        if: { all: [{ flag: "kunugi_shell" }, { shell: "鉄背" }, { not: { flag: "fell_pass_鉄背" } }] },
         then: [{ s: "kunugi", t: "鉄背も、ここまで来た。五番渡りが見られなかった森だ。" }],
         else: [
           {
@@ -1178,11 +1207,25 @@ const list: Scene[] = [
             else: [
               {
                 if: { flag: "kunugi_shell" },
-                then: [{ s: "kunugi", t: "鉄背は峠で膝をついた。……部位は拾ってある。森で、また組む。" }],
+                then: [
+                  {
+                    if: { hasPart: "core_iron" },
+                    then: [{ s: "kunugi", t: "鉄背は膝をついた。……胴は拾ってある。森で、また組む。" }],
+                    else: [{ s: "kunugi", t: "鉄背は、ここまで来られなかった。……五番渡りの殻は、もう無い。" }],
+                  },
+                ],
               },
             ],
           },
         ],
+      },
+      {
+        if: { all: [{ flag: "haru_white" }, { alive: "haru" }] },
+        then: [{ s: "sayo", t: "ハル、手袋を外して。……待たせたわね。今夜こそ、塩湯で洗う。" }],
+      },
+      {
+        if: { flag: "hid_tidebook" },
+        then: [{ s: "jin", t: "伏せておいた潮見の帳面だ。……もう一度並べ直した。同じ形になる。次は、皆の前で開く。" }],
       },
       {
         if: { lostPilot: true },
@@ -1195,10 +1238,16 @@ const list: Scene[] = [
         if: { flag: "pass_failed" },
         then: [
           {
-            if: { flag: "ledger_shells" },
-            then: [{ s: "sayo", t: "帳面の、あなたの字。「殻を数えた」。……今夜は、書くことが無いわね。" }],
+            if: { flag: "pass_reserve" },
+            then: [{ s: "sayo", t: "数えて。人を。糧を。……峠に残してきた殻も、数に入れて。" }],
+            else: [
+              {
+                if: { flag: "ledger_shells" },
+                then: [{ s: "sayo", t: "帳面の、あなたの字。「殻を数えた」。……今夜は、書くことが無いわね。" }],
+              },
+              { s: "sayo", t: "数えて。人を。糧を。……殻は、もう数えるものが無い。" },
+            ],
           },
-          { s: "sayo", t: "数えて。人を。糧を。……殻は、もう数えるものが無い。" },
           { s: N, t: "第一章　渡り　了　――　殻を失った渡り" },
         ],
         else: [

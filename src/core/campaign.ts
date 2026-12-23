@@ -1,5 +1,7 @@
 import { part } from "../data/parts.ts";
 import { PILOTS, START_FRAMES } from "../data/roster.ts";
+import { RELICS } from "../data/relics.ts";
+import { INJURY_DAYS, TRAIT_VALUE } from "../data/rules.ts";
 import { PASS_GATHER_DAY, ROUTE, node } from "../data/route.ts";
 import { GATE_HP, RELIC_NAME, createBattle, isRaider, pressTide, tidePlan, type AllyInput, type TidePlan } from "./battle.ts";
 import { mission } from "../data/missions.ts";
@@ -88,7 +90,7 @@ export const HOLD_BASE = 30;
 export const HOLD_FLOOR = 10;
 export const BEAM_HOLD = 3;
 export const CREW_REPAIR = 3;
-export const crewRepair = (c: Campaign) => CREW_REPAIR + Number(c.flags.crew ?? 0);
+export const crewRepair = (c: Campaign) => CREW_REPAIR + Number(c.flags.crew ?? 0) - (c.flags.ration ? TERMS.rationToll : 0);
 
 export type Echo = { rescued: string[]; horn: boolean; shellless: boolean };
 
@@ -191,15 +193,13 @@ export function frameStats(c: Campaign, f: FrameBuild) {
     if (d.weapon && p.hp > 0) weapons.push(d.weapon.name);
   }
   const pilot = f.pilot ? c.pilots[f.pilot] : undefined;
-  if (pilot?.traits.includes("swift")) mp += 1;
+  if (pilot?.traits.includes("swift")) mp += TRAIT_VALUE.swift;
   const legs = partByUid(c, f.slots.legs);
   if (!legs || legs.hp <= 0) mp = 1;
-  if (pilot?.traits.includes("scavenger")) carry += 2;
+  if (pilot?.traits.includes("scavenger")) carry += TRAIT_VALUE.scavenger;
   return { mp, carry, armor, weapons, weight: frameWeight(c, f) };
 }
 
-export const RELIC_WEIGHT: Record<string, number> = { heart: 6, sleepers: 6, seeds: 4 };
-export const RELIC_HOLD: Record<string, number> = { heart: 14, joint: 8 };
 export const TERMS = {
   marshHaste: 1,
   weirDelay: 2,
@@ -209,16 +209,19 @@ export const TERMS = {
   edaRings: 1,
   cliffShort: 1,
   hornToll: 5,
+  rationToll: 1,
 };
 
 export function holdWeight(c: Campaign): number {
   const spare = spareParts(c).reduce((a, p) => a + part(p.def).weight, 0);
-  return spare + Math.ceil(c.res.provisions / 10) + Math.ceil(c.res.scrap / 10) + c.relics.reduce((a, r) => a + (RELIC_WEIGHT[r] ?? 0), 0);
+  return (
+    spare + Math.ceil(c.res.provisions / 10) + Math.ceil(c.res.scrap / 10) + c.relics.reduce((a, r) => a + (RELICS[r]?.weight ?? 0), 0)
+  );
 }
 
 export function holdCapacity(c: Campaign): number {
   const hull = Math.max(HOLD_FLOOR, HOLD_BASE - Number(c.flags.cobbled ?? 0) * BEAM_HOLD);
-  return hull + c.relics.reduce((a, r) => a + (RELIC_HOLD[r] ?? 0), 0);
+  return hull + c.relics.reduce((a, r) => a + (RELICS[r]?.hold ?? 0), 0);
 }
 
 export function shellWeight(c: Campaign): number {
@@ -226,7 +229,17 @@ export function shellWeight(c: Campaign): number {
 }
 
 export function tidePressure(c: Campaign): number {
-  return shellWeight(c) / 60 + (c.relics.includes("heart") ? 0.35 : 0);
+  return (
+    shellWeight(c) / WEIGHT_PER_TIDE +
+    c.parts.reduce((a, p) => a + (part(p.def).tidePull ?? 0), 0) +
+    c.relics.reduce((a, r) => a + (RELICS[r]?.pull ?? 0), 0)
+  );
+}
+
+export const WEIGHT_PER_TIDE = 60;
+
+export function sparePull(def: string): number {
+  return part(def).weight / WEIGHT_PER_TIDE + (part(def).tidePull ?? 0);
 }
 
 export function tidePerDay(c: Campaign): number {
@@ -331,7 +344,7 @@ export function passDays(c: Campaign, days: number): string[] {
       c.res.people = Math.max(0, c.res.people - leave);
       notes.push(`糧が尽きた。${leave}人が母脚を降りた。`);
     }
-    for (const p of Object.values(c.pilots)) if (p.injury > 0) p.injury = Math.max(0, p.injury - (p.traits.includes("sturdy") ? 2 : 1));
+    for (const p of Object.values(c.pilots)) if (p.injury > 0) p.injury--;
     if (c.flags.no_repair_tonight) delete c.flags.no_repair_tonight;
     else {
       const mounted = mountedUids(c);
@@ -405,7 +418,25 @@ export function startBattle(c: Campaign, missionId: string, chosen: string[]): B
   return b;
 }
 
-const XP_RANK = [0, 4, 9, 15];
+const XP_RANK = [0, 4, 9];
+export const MAX_RANK = XP_RANK.length;
+
+export const canGrow = (p: Pilot | undefined): p is Pilot => !!p && p.alive && p.rank < MAX_RANK;
+export const nextRankXp = (p: Pilot): number | undefined => XP_RANK[p.rank];
+export const injuryDays = (p: Pilot) => INJURY_DAYS - (p.traits.includes("sturdy") ? TRAIT_VALUE.sturdy : 0);
+
+export function gainXp(c: Campaign, p: Pilot, n: number): { gain: number; rankUp: boolean } {
+  if (!canGrow(p)) return { gain: 0, rankUp: false };
+  const before = p.rank;
+  p.xp += n;
+  while (p.rank < MAX_RANK && p.xp >= XP_RANK[p.rank]!) p.rank++;
+  const rankUp = p.rank > before;
+  if (rankUp && !c.pendingRank.includes(p.id)) c.pendingRank.push(p.id);
+  return { gain: n, rankUp };
+}
+
+const robbed = (b: Battle) =>
+  b.units.filter((u) => u.side === "enemy" && (u.state === "out" || u.state === "active")).flatMap((u) => u.cargo);
 
 export function finishBattle(c: Campaign, b: Battle): MissionReport {
   delete c.flags.pushed;
@@ -420,7 +451,7 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
     if (u.foot) {
       const p = u.pilotId ? c.pilots[u.pilotId] : undefined;
       if (p && u.state === "out") {
-        p.injury = 1;
+        p.injury = injuryDays(p);
         brought.push(`${p.name}（負傷）`);
       }
       continue;
@@ -468,7 +499,7 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
           case "pilot": {
             const p = c.pilots[cg.pilotId];
             if (p) {
-              p.injury = 1;
+              p.injury = injuryDays(p);
               brought.push(`${p.name}（負傷）`);
             }
             break;
@@ -518,14 +549,10 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
     if (u.side !== "ally" || !u.pilotId || u.foot) continue;
     const p = c.pilots[u.pilotId];
     if (!p || !p.alive) continue;
-    const gain = 2 + u.kills + (u.state === "out" ? 1 : 0);
-    const before = p.rank;
-    p.xp += gain;
-    while (p.rank < XP_RANK.length - 1 && p.xp >= XP_RANK[p.rank]!) p.rank++;
-    const rankUp = p.rank > before;
-    if (rankUp && !c.pendingRank.includes(p.id)) c.pendingRank.push(p.id);
-    xp.push({ pilot: p.id, gain, rankUp });
+    xp.push({ pilot: p.id, ...gainXp(c, p, 2 + u.kills + (u.state === "out" ? 1 : 0)) });
   }
+  for (const it of robbed(b)) if (it.kind === "relic") c.flags[`robbed_${it.id}`] = true;
+  if (b.mission === "pass" && c.frames.some((f) => operable(c, f) && !b.units.some((u) => u.frameId === f.id))) c.flags.pass_reserve = true;
   if (b.mission === "pass")
     for (const u of b.units)
       if (u.side === "ally" && !u.foot && u.frameId && u.state !== "out") {
@@ -641,7 +668,7 @@ function emptyFrame(c: Campaign): FrameBuild {
 
 export function echoNotes(e: Echo, cycle: number): string[] {
   const out: string[] = [];
-  if (cycle < 2) out.push("南の旧道が開く。昔の渡りが使った、戦場を一つ通る近道");
+  if (cycle < 2) out.push("南の旧道が開く。昔の渡りの祠が残り、潮守がうろつく道");
   if (e.horn)
     out.push(
       `角を折ったので、白蛇の角は塩で継がれて固くなる（装甲${part("back_horn").armor}→${part("back_horn_mended").armor}）。門を崩すほうが楽になる`,
@@ -736,7 +763,7 @@ export function muster(c: Campaign): boolean {
 }
 
 export function canCobble(c: Campaign): boolean {
-  return shellsPossible(c) < shellsNeeded(c) || (c.stage.t === "deploy" && !deployable(c).length);
+  return shellsPossible(c) < shellsNeeded(c) || (c.stage.t === "deploy" && !c.frames.some((f) => operable(c, f)));
 }
 
 export function cobble(c: Campaign): FrameBuild | null {

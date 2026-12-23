@@ -32,9 +32,11 @@ import {
   tidePressure,
   type Campaign,
   type FrameBuild,
+  nextRankXp,
 } from "../../core/campaign.ts";
 import { gather, openRoute, rest, sortie, sortieOf } from "../../core/flow.ts";
 import { SLOTS, SLOT_NAME, type PartState, type Slot } from "../../core/types.ts";
+import { RELICS, relicNote } from "../../data/relics.ts";
 import { part } from "../../data/parts.ts";
 import { SPEAKERS, TRAITS, rankOptions } from "../../data/roster.ts";
 import { node } from "../../data/route.ts";
@@ -284,6 +286,9 @@ export function hubScreen(app: App): Screen {
     );
   };
 
+  const mending = () =>
+    c.flags.no_repair_tonight ? "今夜は甲板員が部位を直せない。" : `殻に付けた部位を甲板員が${crewRepair(c)}ずつ直す。`;
+
   const hold = () => {
     const hw = holdWeight(c);
     const cap = holdCapacity(c);
@@ -293,7 +298,7 @@ export function hubScreen(app: App): Screen {
       ["糧", Math.ceil(c.res.provisions / 10)],
       ["資材", Math.ceil(c.res.scrap / 10)],
     ];
-    if (c.relics.includes("heart")) rows.push(["殻の心臓", 6]);
+    for (const id of c.relics) if (RELICS[id]?.weight) rows.push([RELICS[id].name, RELICS[id].weight]);
     return h(
       "div",
       { class: "hold" },
@@ -315,7 +320,7 @@ export function hubScreen(app: App): Screen {
           ? h(
               "p",
               { class: "note" },
-              `潮は重さに引かれる。いまの積荷で潮は1日に${tidePerDay(c).toFixed(2)}進む（うち重さの分 ${tidePressure(c).toFixed(2)}）。`,
+              `潮は予備の部位の重さと、殻の心臓や鉄背の胴に引かれる。いま潮は1日に${tidePerDay(c).toFixed(2)}進む（うち引かれた分 ${tidePressure(c).toFixed(2)}）。`,
             )
           : null,
       ),
@@ -362,13 +367,7 @@ export function hubScreen(app: App): Screen {
             h(
               "ul",
               { class: "plain" },
-              c.relics.map((r) =>
-                h(
-                  "li",
-                  null,
-                  r === "heart" ? "殻の心臓　積載上限＋14。重さ6。脈打っている。" : r === "letter" ? "エダの手紙　旧道の祠にあった。" : r,
-                ),
-              ),
+              c.relics.map((r) => h("li", null, relicNote(r))),
             ),
           )
         : null,
@@ -381,7 +380,7 @@ export function hubScreen(app: App): Screen {
       { class: "crew" },
       Object.values(c.pilots).map((p) => {
         const sp = SPEAKERS[p.id];
-        const next = [0, 4, 9, 15][p.rank];
+        const next = nextRankXp(p);
         return h(
           "article",
           { class: `pilot ${p.alive ? "" : "dead"}` },
@@ -416,7 +415,7 @@ export function hubScreen(app: App): Screen {
               ? h(
                   "p",
                   null,
-                  next !== undefined ? h("span", null, `経験 ${p.xp}/${next}　`) : h("span", null, `経験 ${p.xp}　`),
+                  next !== undefined ? h("span", null, `経験 ${p.xp}/${next}　`) : h("span", null, "位はこれ以上上がらない　"),
                   p.injury > 0 ? h("span", { class: "warn" }, `負傷　あと${p.injury}日出られない`) : h("span", null, "出られる"),
                 )
               : h("p", { class: "warn" }, "潮に呑まれた"),
@@ -540,7 +539,7 @@ export function hubScreen(app: App): Screen {
             "button",
             {
               class: "btn",
-              title: "乗員が積んだ部位を直し、負傷が癒える。潮は進む。",
+              title: `${mending()}負傷が1日ぶん癒える。糧が減り、潮は進む。`,
               onclick: (e: Event) => {
                 const btn = e.currentTarget as HTMLButtonElement;
                 if (daysUntilCaught(c) < 1 && !btn.classList.contains("armed")) {
@@ -550,11 +549,12 @@ export function hubScreen(app: App): Screen {
                   app.toast("潮はもう母脚の背後にいる。休めば追いつかれる。", "warn");
                   return;
                 }
+                const mended = mending();
                 const notes = rest(c);
                 audio.play("turn");
                 for (const n of notes) app.toast(n, "warn");
                 if (c.stage.t !== "hub") return app.sync();
-                app.toast("一日休んだ。部位が直り、潮が進んだ。");
+                app.toast(`一日休んだ。${mended}潮が進んだ。`);
                 redraw();
               },
             },

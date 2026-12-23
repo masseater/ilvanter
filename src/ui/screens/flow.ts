@@ -442,27 +442,32 @@ export function routeScreen(app: App): Screen {
   };
 }
 
-function edgeName(m: MissionDef, r: { x: number; y: number }): string {
+function edgeName(m: MissionDef, r: { x: number; y: number }, rot: boolean): string {
   const w = m.map[0]!.length;
   const hh = m.map.length;
-  if (r.x <= 0) return "西の端";
-  if (r.x >= w - 1) return "東の端";
-  if (r.y <= 0) return "北の端";
-  if (r.y >= hh - 1) return "南の端";
+  if (r.x <= 0) return rot ? "下の端" : "西の端";
+  if (r.x >= w - 1) return rot ? "上の端" : "東の端";
+  if (r.y <= 0) return rot ? "左の端" : "北の端";
+  if (r.y >= hh - 1) return rot ? "右の端" : "南の端";
   return "盤の中";
 }
 
-function drawMissionPreview(cv: HTMLCanvasElement, m: MissionDef, maxW = 420, shift = 0) {
+function drawMissionPreview(cv: HTMLCanvasElement, m: MissionDef, maxW: number, shift: number, rot: boolean) {
   const w = m.map[0]!.length;
   const hh = m.map.length;
-  const ts = Math.floor(Math.min(maxW / w, 260 / hh));
+  const ts = Math.floor(rot ? Math.min(maxW / hh, 380 / w) : Math.min(maxW / w, 260 / hh));
+  const [cw, ch] = rot ? [hh * ts, w * ts] : [w * ts, hh * ts];
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  cv.width = w * ts * dpr;
-  cv.height = hh * ts * dpr;
-  cv.style.width = `${w * ts}px`;
-  cv.style.height = `${hh * ts}px`;
+  cv.width = cw * dpr;
+  cv.height = ch * dpr;
+  cv.style.width = `${cw}px`;
+  cv.style.height = `${ch}px`;
   const g = cv.getContext("2d")!;
   g.scale(dpr, dpr);
+  if (rot) {
+    g.translate(0, w * ts);
+    g.rotate(-Math.PI / 2);
+  }
   fillPaper(g, w * ts, hh * ts);
   for (let y = 0; y < hh; y++)
     for (let x = 0; x < w; x++) {
@@ -635,7 +640,7 @@ export function deployScreen(app: App): Screen {
     mount(_app, el) {
       el.className = "deploy-screen";
       const cv = document.createElement("canvas");
-      drawMissionPreview(cv, field, Math.min(420, app.w - 32), press.shift);
+      drawMissionPreview(cv, field, Math.min(420, app.w - 32), press.shift, app.narrow);
       list = h("div", { class: "deploy-list" });
       go = h(
         "button",
@@ -665,9 +670,9 @@ export function deployScreen(app: App): Screen {
             h("span", { class: "red" }, "× 敵"),
             field.reinforcements?.length ? h("span", { class: "red" }, "◌ 後から来る") : null,
             h("span", { class: "ochre" }, "□ 荷"),
-            h("span", { class: "red" }, westExit ? "左端の破線　離脱" : "朱の破線　離脱"),
-            h("span", null, "右の白　潮"),
-            m.map.some((r) => r.includes("G")) ? h("span", null, "左の白い列　塩の門") : null,
+            h("span", { class: "red" }, westExit ? `${app.narrow ? "下端" : "左端"}の破線　離脱` : "朱の破線　離脱"),
+            h("span", null, `${app.narrow ? "上" : "右"}の白　潮`),
+            m.map.some((r) => r.includes("G")) ? h("span", null, `${app.narrow ? "下" : "左"}の白い列　塩の門`) : null,
           ),
           h(
             "p",
@@ -680,7 +685,9 @@ export function deployScreen(app: App): Screen {
                 "p",
                 { class: "muted" },
                 "後から来るもの：",
-                field.reinforcements.map((r) => `第${r.turn}番に${ENEMIES[r.type]?.name ?? r.type}（${edgeName(field, r)}）`).join("、"),
+                field.reinforcements
+                  .map((r) => `第${r.turn}番に${ENEMIES[r.type]?.name ?? r.type}（${edgeName(field, r, app.narrow)}）`)
+                  .join("、"),
               )
             : null,
           ...(mid === "pass" ? passNotes(c).map((t) => h("p", { class: t.includes("遅れた。") ? "red" : "muted" }, t)) : []),
@@ -821,7 +828,7 @@ export function resultScreen(app: App): Screen {
               h(
                 "li",
                 null,
-                `${c.pilots[x.pilot]?.name ?? x.pilot}　経験＋${x.gain}`,
+                `${c.pilots[x.pilot]?.name ?? x.pilot}　${x.gain ? `経験＋${x.gain}` : "位はこれ以上上がらない"}`,
                 x.rankUp ? h("b", { class: "ochre" }, "　位が上がった") : null,
               ),
             ),
@@ -881,7 +888,13 @@ export function demoEndScreen(app: App): Screen {
           h("p", { class: "kicker" }, "第一章　渡り"),
           h("h1", null, "了", c.flags.pass_failed ? h("span", { class: "sub" }, "殻を失った渡り") : null),
           c.flags.pass_failed
-            ? h("p", { class: "reason" }, "塩の峠で殻を一機も連れ帰れなかった。母脚は越えたが、守る殻の無い渡りになった。")
+            ? h(
+                "p",
+                { class: "reason" },
+                c.flags.pass_reserve
+                  ? "塩の峠に降りた殻は一機も自分の脚で戻らなかった。残ったのは、甲板に置いてきた殻だけだ。"
+                  : "塩の峠で殻を一機も連れ帰れなかった。母脚は越えたが、守る殻の無い渡りになった。",
+              )
             : null,
           h(
             "dl",

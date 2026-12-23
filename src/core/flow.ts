@@ -16,7 +16,7 @@ import {
   type Campaign,
 } from "./campaign.ts";
 import { advance, choose, proceed, setScenes, test, type Scene, type Shown } from "./story.ts";
-import { EVENTS } from "../data/events.ts";
+import { EVENTS, type DeckEvent } from "../data/events.ts";
 import type { SaveSlot } from "./save.ts";
 
 setEnemyPlanner(planEnemy);
@@ -24,9 +24,18 @@ setLootPicker(chooseLoot);
 const EVENT_BY_ID = new Map<string, Scene>(EVENTS.map((e) => [e.id, e]));
 setScenes((id) => EVENT_BY_ID.get(id) ?? scene(id));
 
+export function eventOpen(c: Campaign, e: DeckEvent): boolean {
+  return (
+    !c.flags[`seen_${e.id}`] &&
+    (e.span === "always" || test(c, { passed: false })) &&
+    e.cast.every((id) => test(c, { alive: id })) &&
+    test(c, e.when)
+  );
+}
+
 export function pickEvent(c: Campaign): string | null {
   if (c.day <= 1 || Number(c.flags.ev_nights ?? 0) <= 0) return null;
-  const ok = EVENTS.filter((e) => !c.flags[`seen_${e.id}`] && test(c, e.when));
+  const ok = EVENTS.filter((e) => eventOpen(c, e));
   if (!ok.length) return null;
   const total = ok.reduce((a, e) => a + e.weight, 0);
   const seen = Object.keys(c.flags).filter((k) => k.startsWith("seen_ev_")).length;

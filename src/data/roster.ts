@@ -1,13 +1,14 @@
 import type { Pilot, PilotTrait, Slot } from "../core/types.ts";
+import { REACTION_PENALTY, TRAIT_VALUE } from "./rules.ts";
 
 export const TRAITS: Record<PilotTrait, { name: string; desc: string }> = {
-  lead: { name: "導き", desc: "2升以内の僚機の命中＋5。" },
-  scavenger: { name: "拾い屋", desc: "積載＋2。" },
-  swift: { name: "早足", desc: "移動＋1。" },
-  mender: { name: "継ぎ手", desc: "隣の僚機の部位を3直せる。" },
-  sturdy: { name: "頑丈", desc: "負傷が1日早く治る。" },
+  lead: { name: "導き", desc: `${TRAIT_VALUE.leadRange}升以内の僚機の命中＋${TRAIT_VALUE.lead}。` },
+  scavenger: { name: "拾い屋", desc: `積載＋${TRAIT_VALUE.scavenger}。` },
+  swift: { name: "早足", desc: `移動＋${TRAIT_VALUE.swift}。` },
+  mender: { name: "継ぎ手", desc: `隣の僚機の、壊れていない部位を${TRAIT_VALUE.mender}直せる。` },
+  sturdy: { name: "頑丈", desc: `殻を失ったときの負傷が${TRAIT_VALUE.sturdy}日早く治る。` },
   marksman: { name: "狙い手", desc: "部位を狙うときの減り幅が半分。" },
-  steady: { name: "沈着", desc: "構えの射撃が減らない。" },
+  steady: { name: "沈着", desc: `構えて撃つときに命中が下がらない（ほかの者は−${REACTION_PENALTY}）。` },
 };
 
 export const PILOTS: Record<string, Pilot> = {

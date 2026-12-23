@@ -31,6 +31,8 @@ export type PartDef = {
   shield?: boolean;
   tideSight?: number;
   tideCall?: boolean;
+  tidePull?: number;
+  rally?: boolean;
   salvageable: boolean;
   desc: string;
 };
@@ -142,6 +144,7 @@ export type TideState = {
   front: number[];
   pending: { rows: number[]; amount: number; turn: number } | null;
   lastCall: number;
+  flood?: number;
   lastWall: number;
 };
 
