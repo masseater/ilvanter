@@ -121,7 +121,7 @@ for (const mobile of [false, true]) {
   const max = await slider("曲").getAttribute("max");
   await set("曲", "0");
   const mute = await level(page);
-  row(who, "設定の［曲］を0にすると曲が消える", `実効 ${mute.rms} dB`, mute.rms < -80);
+  row(who, "設定の［曲］を0にすると曲が消える", mute.rms === -Infinity ? "無音" : `実効 ${mute.rms} dB`, mute.rms < -80);
   await page.evaluate(() => window.__ilv.audio.play("cannon"));
   const boom = await level(page, 700);
   row(who, "曲を消しても効果音は鳴る", `砲の実効 ${boom.rms} dB、ピーク ${boom.peak} dBFS`, boom.peak > -30);
@@ -129,7 +129,7 @@ for (const mobile of [false, true]) {
   await set("効果音", "0");
   await page.evaluate(() => window.__ilv.audio.play("cannon"));
   const quiet = await level(page, 700);
-  row(who, "設定の［効果音］を0にすると効果音が消える", `実効 ${quiet.rms} dB`, quiet.rms < -80);
+  row(who, "設定の［効果音］を0にすると効果音が消える", quiet.rms === -Infinity ? "無音" : `実効 ${quiet.rms} dB`, quiet.rms < -80);
   await set("曲", max!);
   await set("効果音", max!);
   const loud: string[] = [];
