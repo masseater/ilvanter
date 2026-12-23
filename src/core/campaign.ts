@@ -1,7 +1,7 @@
-import { part } from "../data/parts.ts";
+import { ENEMIES, part } from "../data/parts.ts";
 import { PILOTS, START_FRAMES, owedTraits } from "../data/roster.ts";
 import { RELICS } from "../data/relics.ts";
-import { INJURY_DAYS, TRAIT_VALUE } from "../data/rules.ts";
+import { INJURY_DAYS, REST_STRIDE, TRAIT_VALUE } from "../data/rules.ts";
 import { PASS_GATHER_DAY, ROUTE, node } from "../data/route.ts";
 import { GATE_HP, RELIC_NAME, createBattle, isRaider, pressTide, tidePlan, type AllyInput, type TidePlan } from "./battle.ts";
 import { mission } from "../data/missions.ts";
@@ -38,8 +38,22 @@ export type MissionReport = {
 
 export const PURSUIT_TIDE = 0.1;
 export const PURSUIT_FOOD = 2;
-
 export const PURSUIT_BOSS = 0.4;
+
+export const pursuitTide = (p: { beasts: number; boss: boolean }): number => p.beasts * PURSUIT_TIDE + (p.boss ? PURSUIT_BOSS : 0);
+export const swallows = (gap: number, near: number): boolean => gap - near <= 1e-9;
+export const leavingEnds = (b: Battle): boolean => b.tideGap !== undefined && swallows(b.tideGap, pursuitTide(pursuers(b)));
+
+export function leavingWay(b: Battle): string {
+  const pu = pursuers(b);
+  const gap = b.tideGap ?? Infinity;
+  if (pu.boss && !swallows(gap, pursuitTide({ ...pu, boss: false }))) return "白蛇の角を折れば間に合う";
+  const boss = pu.boss && !swallows(gap, PURSUIT_BOSS);
+  const spare = gap - (boss ? PURSUIT_BOSS : 0);
+  const n = pu.beasts - Math.max(0, Math.ceil(spare / PURSUIT_TIDE - 1e-9) - 1);
+  return `${pu.boss && !boss ? "白蛇の角を折り、" : ""}白化獣や潮守をあと${n}体倒せば間に合う`;
+}
+
 export function pursuers(b: Battle): { beasts: number; raiders: number; boss: boolean; names: string } {
   let beasts = 0;
   let keepers = 0;
@@ -94,7 +108,7 @@ export const crewRepair = (c: Campaign) => CREW_REPAIR + Number(c.flags.crew ?? 
 export type Echo = { rescued: string[]; horn: boolean; shellless: boolean };
 
 export const ECHO_GATE_HP = GATE_HP + 4;
-export const gateHp = (c: Campaign) => (c.flags.echo_gate ? ECHO_GATE_HP : GATE_HP);
+export const gateHp = (c: Campaign) => (c.flags.echo_gate ? ECHO_GATE_HP : GATE_HP) - (c.flags.escaped_tunnel ? TERMS.tunnelWedge : 0);
 
 export function echoOf(c: Campaign): Echo {
   return { rescued: [...(c.rescued ?? [])], horn: !!c.flags.horn_broken, shellless: !!c.flags.pass_failed };
@@ -211,6 +225,9 @@ export const TERMS = {
   rationToll: 1,
   lateKeepers: 1,
   decoyDelay: 3,
+  restStride: REST_STRIDE,
+  raidersPerAmbush: 6,
+  tunnelWedge: 1,
   beamHold: BEAM_HOLD,
 };
 
@@ -309,9 +326,33 @@ export function fieldMission(c: Campaign, missionId: string): MissionDef {
       const i = (reinforcements ?? []).findIndex((r) => r.type === "keeper");
       if (i >= 0) reinforcements = reinforcements!.filter((_, j) => j !== i);
     }
+    const ambush = AMBUSH_SPOTS.slice(0, passAmbush(c)).map((s) => ({ ...s, type: "raider_rifle" }));
     if (c.flags.pass_decoy) reinforcements = (reinforcements ?? []).map((r) => ({ ...r, turn: r.turn + TERMS.decoyDelay }));
+    reinforcements = [...(reinforcements ?? []), ...ambush];
   }
   return { ...m, enemies, tide, pickups, reinforcements };
+}
+
+const AMBUSH_SPOTS = [
+  { turn: 3, x: 0, y: 3 },
+  { turn: 4, x: 0, y: 6 },
+];
+const TRAIL_FROM = 8;
+export const passAmbush = (c: Campaign): number =>
+  Math.min(AMBUSH_SPOTS.length, Math.floor(Number(c.flags.trailing_raiders ?? 0) / TERMS.raidersPerAmbush));
+
+export function trailNote(c: Campaign, raiders: number): string {
+  const total = Number(c.flags.trailing_raiders ?? 0) + raiders;
+  return `峠より手前で残した野盗は峠へ先回りする。${TERMS.raidersPerAmbush}人ごとに銃持ちが1人、峠で待ち伏せる（合わせて${total}人）`;
+}
+
+export const trails = (c: Campaign, missionId: string): boolean =>
+  missionId !== "pass" && !c.flags.escaped_pass && node(c.node).x >= TRAIL_FROM;
+
+export function trailWarning(c: Campaign, missionId: string): string | null {
+  const m = fieldMission(c, missionId);
+  const raiders = [...m.enemies, ...(m.reinforcements ?? [])].some((e) => e.type.startsWith("raider"));
+  return raiders && trails(c, missionId) ? `${trailNote(c, 0)}。` : null;
 }
 
 export function battlePress(c: Campaign, missionId: string): TidePlan {
@@ -326,15 +367,45 @@ export function passKeepers(c: Campaign): number {
   return Math.max(0, passLate(c) - (c.flags.pass_scouted ? TERMS.scoutKeepers : 0));
 }
 
+const passKeepersLater = (c: Campaign): boolean => (fieldMission(c, "pass").reinforcements ?? []).some((r) => r.type === "keeper");
+
+export function decoyWorks(c: Campaign): boolean {
+  return passKeepersLater({ ...c, day: c.day + (c.node === "pass" ? 0 : travelDays(c, "pass")) });
+}
+
 export function passNotes(c: Campaign): string[] {
   const out: string[] = [];
   const late = passLate(c);
   if (late && !c.flags.pass_scouted) out.push(`峠に着くのが遅れた。西の口に潮守が${late}体多く立っている。`);
   if (late && c.flags.pass_scouted) out.push("峠に着くのが遅れ、潮守が集まっていた。道を知っていたので、増えた潮守を避けて入る。");
   if (!late && c.flags.pass_scouted) out.push("峠の道を知っている。東の尾根から後で降りてくるはずの潮守を、先に避けて入る。");
-  if (c.flags.pass_decoy) out.push(`谷の灯に釣られて、後から来る潮守は${TERMS.decoyDelay}番遅れる。`);
+  if (c.flags.pass_decoy && passKeepersLater(c)) out.push(`谷の灯に釣られて、後から来る潮守は${TERMS.decoyDelay}番遅れる。`);
+  const ambush = passAmbush(c);
+  if (ambush) out.push(`手前で残した野盗が峠へ先回りしている。${ambush}人が後ろの岩陰から出てくる。`);
+  if (c.flags.escaped_tunnel)
+    out.push(`隧道の口から門の根へ楔を打ってある。塩の門の耐久は${GATE_HP}ではなく${GATE_HP - TERMS.tunnelWedge}から始まる。`);
+  if (c.flags.pass_rested) out.push(`前夜によく休んだ。峠では殻の歩みが＋${TERMS.restStride}。`);
   if (c.relics.includes("chart")) out.push("峠の見取り図で、西の口の岩陰の潮守を避ける道が分かっている。");
   return out;
+}
+
+export function passDanger(c: Campaign, days: number): boolean {
+  return swallows(node("pass").x - c.tide - days * tidePerDay(c), PURSUIT_BOSS);
+}
+
+export function sortieWarning(c: Campaign, missionId: string): string | null {
+  const gap = node(c.node).x - c.tide;
+  const m = fieldMission(c, missionId);
+  const types = [...m.enemies, ...(m.reinforcements ?? [])].map((e) => ENEMIES[e.type]!.ai);
+  const boss = types.includes("boss");
+  const beasts = types.filter((t) => t === "beast" || t === "keeper").length;
+  if (!swallows(gap, pursuitTide({ beasts, boss }))) return null;
+  const left = `潮まであと${fmtDays(gap / tidePerDay(c))}日しかない。`;
+  if (boss && swallows(gap, PURSUIT_BOSS))
+    return `${left}白蛇の角を折らずに抜けると、潮が${tideDays(c, PURSUIT_BOSS)}日ぶん近づき、母脚が追いつかれて渡りが終わる。`;
+  const spare = boss ? gap - PURSUIT_BOSS : gap;
+  const n = Math.max(1, Math.ceil(spare / PURSUIT_TIDE - 1e-9));
+  return `${left}${boss ? "白蛇の角を折らず、さらに" : ""}白化獣や潮守を${n}体残して帰ると、母脚が追いつかれて渡りが終わる。`;
 }
 
 export function fmtDays(d: number): string {
@@ -424,6 +495,8 @@ export function startBattle(c: Campaign, missionId: string, chosen: string[]): B
   }
   if (c.flags.eda_hesitates && missionId === "pass") b.ringLimit = TERMS.edaRings;
   if (missionId === "pass") b.gateHp = gateHp(c);
+  if (missionId === "pass" && c.flags.pass_rested) b.rested = true;
+  b.tideGap = node(c.node).x - c.tide;
   for (const i of b.gate ?? []) b.pillarHp[i] = b.gateHp ?? GATE_HP;
   pressTide(b, battlePress(c, missionId));
   return b;
@@ -579,12 +652,11 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
   c.stats.turns += b.turn;
   const pursuit: string[] = [];
   const pu = pursuers(b);
+  c.tide += pursuitTide(pu);
   if (pu.beasts) {
-    c.tide += pu.beasts * PURSUIT_TIDE;
     pursuit.push(`残した${pu.names}が母脚の跡を潮へ伝えた。潮が${tideDays(c, pu.beasts * PURSUIT_TIDE)}日ぶん近づいた`);
   }
   if (pu.boss) {
-    c.tide += PURSUIT_BOSS;
     pursuit.push(`角の折れていない白蛇が背後で鳴いた。潮が${tideDays(c, PURSUIT_BOSS)}日ぶん近づいた`);
     if (b.units.some((u) => u.side === "ally" && !u.foot && u.state === "out")) {
       const toll = Math.min(c.res.people, TERMS.hornToll);
@@ -601,6 +673,10 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
         ? `残した野盗${pu.raiders}人が後をつけ、夜のうちに糧を${food}盗んだ`
         : `残した野盗${pu.raiders}人が後をつけてきたが、盗む糧はもう無かった`,
     );
+    if (trails(c, b.mission)) {
+      pursuit.push(trailNote(c, pu.raiders));
+      c.flags.trailing_raiders = Number(c.flags.trailing_raiders ?? 0) + pu.raiders;
+    }
   }
   const report: MissionReport = {
     mission: b.mission,

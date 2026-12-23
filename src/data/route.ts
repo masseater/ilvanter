@@ -223,7 +223,7 @@ export const ROUTE: RouteNode[] = [
     y: 0.74,
     kind: "battle",
     label: "崖下の隧道",
-    hint: "峠の麓へ抜ける坑道。暗がりに白化獣が棲みついた。",
+    hint: "峠の麓へ抜ける坑道。暗がりに白化獣が棲みついた。殻で抜ければ、塩の門の根に楔を打てる。",
     next: ["eve"],
     scene: "tunnel",
   },

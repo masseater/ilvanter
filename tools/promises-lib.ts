@@ -320,7 +320,7 @@ export const PROMISES: Record<string, Record<string, Promise_>> = {
   eve: {
     夜のうちに斥候を出す: { tide: 0.3, gain: ["旗:pass_scouted"] },
     ジンに夜通し殻を直させる: { shellArmor: allBroken, also: (a) => (allBroken(a) > 0 ? null : "直す傷が無い") },
-    皆を休ませる: { hurt: healAll, also: (a) => (look(a).hurt ? null : "治す負傷が無い") },
+    皆を早く休ませる: { hurt: healAll, gain: ["旗:pass_rested"] },
     母脚の梁で殻をもう一機組む: {
       gain: ["旗:cobbled", "旗:no_repair_tonight"],
       shells: (a) => beamed(a).frames.length - a.frames.length,

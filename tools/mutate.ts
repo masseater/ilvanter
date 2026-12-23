@@ -10,6 +10,7 @@ const B = "src/core/battle.ts";
 const S = "src/core/story.ts";
 const F = "src/core/flow.ts";
 const R = "src/data/roster.ts";
+const AI = "src/core/ai.ts";
 
 const FAULTS: Fault[] = [
   ["寺：一晩休むと負傷が癒える", S, "for (const p of hurt) p.injury = 0;", ""],
@@ -48,14 +49,14 @@ const FAULTS: Fault[] = [
   ["峠：遅れると潮守が増える", C, "Math.min(TERMS.lateKeepers, c.day - PASS_GATHER_DAY)", "Math.min(0, c.day - PASS_GATHER_DAY)"],
   ["峠：手紙でエダの角が一度だけになる", C, "b.ringLimit = TERMS.edaRings", "b.ringLimit = 9"],
   ["角に招かれた潮で人が減る", C, "c.res.people -= toll;", ""],
-  ["残した獣で潮が近づく", C, "c.tide += pu.beasts * PURSUIT_TIDE;", ""],
+  ["残した獣で潮が近づく", C, "p.beasts * PURSUIT_TIDE + (p.boss", "0 + (p.boss"],
   [
     "残した獣の潮の日数の表示",
     C,
     "潮が${tideDays(c, pu.beasts * PURSUIT_TIDE)}日ぶん",
     "潮が${(pu.beasts * PURSUIT_TIDE).toFixed(1)}日ぶん",
   ],
-  ["残した白蛇で潮が近づく", C, "c.tide += PURSUIT_BOSS;", ""],
+  ["残した白蛇で潮が近づく", C, "(p.boss ? PURSUIT_BOSS : 0)", "0"],
   ["残した野盗が糧を盗む", C, "c.res.provisions -= food;", ""],
   ["配給：夜の整備が下がる", C, "(c.flags.ration ? TERMS.rationToll : 0)", "0"],
   ["甲板員：夜の整備が上がる", C, "CREW_REPAIR + Number(c.flags.crew ?? 0)", "CREW_REPAIR"],
@@ -187,7 +188,37 @@ const FAULTS: Fault[] = [
   ["峠に残した殻", C, "c.flags[`left_${u.frameId}`] = true;", ""],
   ["峠で倒れた殻の名", C, "c.flags[`fell_pass_${u.name}`] = true;", ""],
   ["前夜：囮の灯で潮守が遅れる", C, "turn: r.turn + TERMS.decoyDelay", "turn: r.turn"],
-  ["前夜：囮の灯はいつでも選べる", "src/data/scenes.ts", `label: "谷へ囮の灯を並べる`, `if: { injured: true }, label: "谷へ囮の灯を並べる`],
+  ["前夜：囮の灯は遅らせる相手がいる夜だけ", S, "return decoyWorks(c);", "return true;"],
+  ["前夜：休むと峠で歩みが伸びる", B, "mp += REST_STRIDE;", ";"],
+  ["前夜：休みは峠だけで効く", C, `if (missionId === "pass" && c.flags.pass_rested) b.rested`, "if (c.flags.pass_rested) b.rested"],
+  ["荷の匂い：一番重い殻の列に寄る", B, ".sort((a, z) => load(z) - load(a))[0];", ".sort((a, z) => load(a) - load(z))[0];"],
+  ["峠：見取り図で消えるのは西の潮守", C, "(r) => r.x >= m.map[0]!.length - 1", "(r) => r.x < m.map[0]!.length - 1"],
+  ["峠：門の立て直しは4番ごと", AI, "b.turn - Math.max(0, b.tide.lastWall) < 4", "b.turn - Math.max(0, b.tide.lastWall) < 3"],
+  ["峠：殻のいる升には門が立ち直らない", B, "if (unitAt(b, x, y) || b.pickups.some((p) => p.x === x && p.y === y)) continue;", ""],
+  [
+    "白蛇：脚を折ると歩みが鈍る",
+    B,
+    "if (!legs || legs.hp <= 0) return 1;",
+    "if (!legs || legs.hp <= 0) return u.frenzy ? 1 + FRENZY_STRIDE : 1;",
+  ],
+  ["重砲：動いた番に門を撃てない", B, "u.foot || (w.heavy && (u.moved || reloading(b, u)))", "u.foot || (w.heavy && reloading(b, u))"],
+  ["野盗の頭：声の届く距離", B, "CHIEF_RANGE = 3", "CHIEF_RANGE = 4"],
+  ["野盗の頭：持ち場から2升まで", B, "CHIEF_ROAM = 2", "CHIEF_ROAM = 3"],
+  ["継ぎ手：壊れた部位は継げない", B, `if (!p || p.hp <= 0) return "壊れた部位は継げない";`, `if (!p) return "壊れた部位は継げない";`],
+  [
+    "峠を越えた判定：徒歩だけなら殻は越えていない",
+    C,
+    `if (b.units.some((u) => u.side === "ally" && !u.foot && u.state === "out")) c.flags[`,
+    `if (b.units.some((u) => u.side === "ally" && u.state === "out")) c.flags[`,
+  ],
+  ["角を折ると潮守が去る", B, 'if (horn && destroyed.includes("back")) dismissKeepers(b);', ""],
+  ["角を折られた番、白蛇はよろける", B, "t.reeling = b.turn;", ";"],
+  ["角の行が先頭に来る", B, "return open.sort((x, y) => calls(y) - calls(x));", "return open;"],
+  ["残した野盗が峠へ先回りする", C, "reinforcements = [...(reinforcements ?? []), ...ambush];", ""],
+  ["先回りは残した数で決まる", C, "raidersPerAmbush: 6", "raidersPerAmbush: 5"],
+  ["隧道を抜けると門が弱る", C, "(c.flags.escaped_tunnel ? TERMS.tunnelWedge : 0)", "0"],
+  ["いま帰ると終わる知らせ", C, "gap - near <= 1e-9", "gap - near <= 0.1"],
+  ["出撃前の終わりの知らせ", C, "if (boss && swallows(gap, PURSUIT_BOSS))", "if (false)"],
   ["前夜：外せる梁が尽きる", S, "!!idlePilot(c) && beamsLeft(c)", "!!idlePilot(c)"],
   ["峠の後は梁で組まない", C, "  if (passed(c)) return false;\n", ""],
   ["峠の後に戦いの選択が出ない", F, `(e.span === "always" || test(c, { passed: false })) &&`, ""],
@@ -257,6 +288,28 @@ const FAULTS: Fault[] = [
     "export function placeLabels(",
     "export const placeLabels = (p: { x: number }[], _s: unknown) => p.map(() => 0);\nexport function oldLabels(",
   ],
+  [
+    "降ろす：背負った乗り手は隣に立つ",
+    B,
+    `if (it.kind === "pilot") {\n        const spot`,
+    `if (it.kind !== "pilot") {\n        const spot`,
+  ],
+  ["撃つ：もう無い部位は撃てない", B, `if (!intact(t, c.slot)) return "その部位はもう無い";`, ""],
+  ["拾う：行動が無ければ拾えない", B, `case "pickup": {\n      if (u.ap < 1) return "行動が残っていない";`, `case "pickup": {`],
+  ["峠：崩れた後の門をもう一度崩れたと言わない", B, "if (!cells.length) return;", ""],
+  [
+    "白蛇：塩の柱を立てたことを知らせる",
+    "src/core/ai.ts",
+    `b.log.push({ turn: b.turn, text: "白蛇が塩の柱を立てた。", tone: "warn" });`,
+    "",
+  ],
+  ["結果の文：癒えた人の名を出す", S, "if (hurt.length) notes.push(", "if (false) notes.push("],
+  ["結果の文：覆いを剥がした部位が無ければ出さない", S, "if (worn.length) notes.push(`予備", "if (true) notes.push(`予備"],
+  ["結果の文：脚を減らした殻が無ければ出さない", S, "if (worn.length) notes.push(`殻", "if (true) notes.push(`殻"],
+  ["結果の文：照準の増減を出す", S, "if (was && p.aim !== was.aim)", "if (false)"],
+  ["条件：残り2の予備は無事と数える", S, ": p.hp > 1));", ": p.hp > 2));"],
+  ["終わり：乗り手が一人も残らない", "src/core/flow.ts", "if (!Object.values(c.pilots).some((p) => p.alive)) {", "if (false) {"],
+  ["荷の匂い：離脱した殻は数えない", B, `!u.foot && u.cargo.length)`, `!u.foot || u.cargo.length)`],
 ];
 
 const root = join(import.meta.dirname, "..");
@@ -275,6 +328,10 @@ const lanes = Number(args[0] ?? 4);
 const only = args[1];
 const out = args[2];
 const list = [...FAULTS, ...hintFaults()].filter((f) => !only || new RegExp(only).test(f[0]));
+
+const NAMED = readdirSync(join(root, "tests"))
+  .filter((f) => f.endsWith(".test.ts") && f !== "trace.test.ts")
+  .map((f) => `tests/${f}`);
 
 const run = (cwd: string, files: string[]) =>
   new Promise<{ ok: boolean; text: string }>((done) => {
@@ -306,9 +363,10 @@ async function lane() {
       path,
       whole.replace(find, () => put),
     );
-    let { ok, text } = await run(dir, ["tests/field.test.ts", "tests/voyage.test.ts"]);
+    let { ok, text } = await run(dir, ["tests/pass.test.ts", "tests/corners.test.ts", "tests/field.test.ts", "tests/voyage.test.ts"]);
     if (ok) ({ ok, text } = await run(dir, ["tests/choices.test.ts"]));
-    if (ok) ({ ok, text } = await run(dir, []));
+    if (ok) ({ ok, text } = await run(dir, NAMED));
+    if (!ok && !/FAIL\s+tests\//.test(text)) ({ ok, text } = await run(dir, NAMED));
     writeFileSync(path, whole);
     const fail = /FAIL\s+(tests\/\S+)(?: > )?(.*)/.exec(text);
     rows[job.i] = { promise, how: file, caught: ok ? "" : fail ? `${fail[2] || "読み込みに失敗"}（${fail[1]}）` : "実行に失敗" };

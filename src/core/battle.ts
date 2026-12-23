@@ -1,6 +1,6 @@
 import { ENEMIES, part } from "../data/parts.ts";
 import { RELICS } from "../data/relics.ts";
-import { REACTION_PENALTY, SIGHT_BASE, TRAIT_VALUE } from "../data/rules.ts";
+import { REACTION_PENALTY, REST_STRIDE, SIGHT_BASE, TRAIT_VALUE } from "../data/rules.ts";
 import { BLOCKS, COST, COVER, DIRS4, IMPASSABLE, cheb, idx, inside, isStone, lineOfSight, terrainAt } from "./grid.ts";
 import { next, roll, seedRng } from "./rng.ts";
 import type {
@@ -105,7 +105,8 @@ export function moveRange(b: Battle, u: Unit): number {
   if (back && back.hp > 0) mp += part(back.def).mp ?? 0;
   const pilot = u.pilotId ? b.pilots[u.pilotId] : undefined;
   if (pilot?.traits.includes("swift")) mp += TRAIT_VALUE.swift;
-  if (raging(u)) mp += FRENZY_STRIDE;
+  if (u.side === "ally" && b.rested) mp += REST_STRIDE;
+  if (u.frenzy) mp += FRENZY_STRIDE;
   if (laden(b, u)) mp -= 1;
   return Math.max(1, mp);
 }
@@ -327,7 +328,7 @@ export function breakNote(t: Unit, s: Slot, gate = false): string {
       ? "壊せば倒れる。残る部位は拾える"
       : "壊せば倒れる";
   if (s === "legs") return d.salvageable ? "壊せば歩みが1に落ちる。脚は拾えない" : "壊せば歩みが1に落ちる";
-  if (d.tideCall) return gate ? "壊せば潮は招かれず、塩の門が崩れる" : "壊せば潮は招かれない";
+  if (d.tideCall) return `壊せば潮は招かれず、${gate ? "塩の門が崩れ、" : ""}潮守は去る。白蛇は次の敵の番、よろけて動けない`;
   if (d.rally) return `壊せば頭の声が届かず、近くの野盗の狙い+${CHIEF_AIM}が消える`;
   if (d.shield) return "壊せば盾で受けられなくなる";
   const loss = [
@@ -340,7 +341,9 @@ export function breakNote(t: Unit, s: Slot, gate = false): string {
 }
 
 export function targetableSlots(b: Battle, t: Unit): Slot[] {
-  return SLOTS.filter((s) => intact(t, s) && !hornHidden(b, t, s));
+  const open = SLOTS.filter((s) => intact(t, s) && !hornHidden(b, t, s));
+  const calls = (s: Slot) => Number(!!part(t.parts[s]!.def).tideCall);
+  return open.sort((x, y) => calls(y) - calls(x));
 }
 
 function log(b: Battle, text: string, tone?: "hit" | "miss" | "warn" | "info" | "stone") {
@@ -469,6 +472,18 @@ function openGate(b: Battle, felled: boolean) {
     felled ? "白蛇が膝を折った。西の口の塩の門が、音を立てて崩れ落ちた。" : "角が折れた。西の口の塩の門が、音を立てて崩れ落ちた。",
     "hit",
   );
+}
+
+function dismissKeepers(b: Battle) {
+  const here = b.units.filter((u) => u.ai === "keeper" && u.state === "active");
+  const later = b.incoming.filter((r) => r.turn > b.turn && ENEMIES[r.type]?.ai === "keeper");
+  if (!here.length && !later.length) return;
+  b.incoming = b.incoming.filter((r) => !later.includes(r));
+  for (const u of here) {
+    u.state = "out";
+    emit(b, { t: "extract", unit: u.id });
+  }
+  log(b, here.length ? "角の音が止み、潮守は潮の中へ帰っていった。" : "角の音が止んだ。後から来るはずの潮守は、もう来ない。", "hit");
 }
 
 export function mendGate(b: Battle): { x: number; y: number }[] {
@@ -639,10 +654,13 @@ function damage(b: Battle, t: Unit, slot: Slot, dmg: number): { destroyed: Slot[
   const downed = (t.parts.core?.hp ?? 0) <= 0;
   const horn = !!t.parts.back && !!part(t.parts.back.def).tideCall;
   if ((destroyed.includes("back") || downed) && horn) openGate(b, downed);
+  if (horn && destroyed.includes("back")) dismissKeepers(b);
   if (horn && destroyed.includes("back") && !downed && !t.frenzy) {
     t.frenzy = true;
     t.raised = undefined;
-    log(b, "角を折られた白蛇が狂った。歩みが伸び、荷を積んだ殻へ這い寄る。脚を折れば鈍る。", "warn");
+    t.reeling = b.turn;
+    t.aim = undefined;
+    log(b, "角を折られた白蛇がよろけた。次の敵の番は動けない。その後は狂い、歩みが伸びて荷を積んだ殻へ這い寄る。脚を折れば鈍る。", "warn");
   }
   if (downed) downUnit(b, t);
   if (downed && t.ai === "chief") rout(b);
@@ -1281,10 +1299,6 @@ export function provoked(b: Battle, e: Unit): boolean {
   return e.ai === "boss" && !e.frenzy && b.gateHit === b.turn && intact(e, "back");
 }
 
-export function raging(e: Unit): boolean {
-  return !!e.frenzy && intact(e, "legs");
-}
-
 export function stride(b: Battle, e: Unit): number {
   if (e.ai === "beast") return moveRange(b, e) * 2;
   if (e.ai === "chief") return Math.min(moveRange(b, e), CHIEF_ROAM + (e.home ? cheb(e.x, e.y, e.home.x, e.home.y) : 0));
@@ -1298,7 +1312,10 @@ export function threatReach(b: Battle, e: Unit): number {
   return stride(b, e) + Math.max(0, ...weapons(e).map((w) => w.w.max));
 }
 
+export const reels = (b: Battle, e: Unit): boolean => e.reeling === b.turn;
+
 export function silent(b: Battle, e: Unit): boolean {
+  if (reels(b, e)) return true;
   const ws = weapons(e);
   return !ws.length || ws.every((w) => w.w.heavy && reloading(b, e));
 }

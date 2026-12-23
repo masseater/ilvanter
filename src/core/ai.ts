@@ -1,3 +1,4 @@
+import { leavingEnds, pursuers } from "./campaign.ts";
 import { part } from "../data/parts.ts";
 import {
   adjacentOrSame,
@@ -11,6 +12,7 @@ import {
   RING_EVERY,
   CHIEF_ROAM,
   silent,
+  reels,
   apply,
   chooseAim,
   canAttack,
@@ -507,12 +509,14 @@ function bestBreak(b: Battle, u: Unit): Command | null {
   return best?.cmd ?? null;
 }
 
+const heeds = (b: Battle, policy: AllyPolicy): AllyPolicy => (leavingEnds(b) && pursuers(b).boss ? "horn" : policy);
+
 export function runAllyTurn(b: Battle, policy: AllyPolicy) {
   let guard = 0;
   for (const u of b.units) {
     if (u.side !== "ally") continue;
     while (u.state === "active" && u.ap > 0 && guard++ < 50) {
-      const c = planAlly(b, u, policy);
+      const c = planAlly(b, u, heeds(b, policy));
       if (!c) break;
       const err = apply(b, c);
       if (err) break;
@@ -648,6 +652,7 @@ function crawl(b: Battle, u: Unit) {
 }
 
 export function planEnemy(b: Battle, u: Unit) {
+  if (reels(b, u)) return;
   if (u.ai === "boss" && bossAbilities(b, u) && (b.gate ?? []).length) {
     if (provoked(b, u)) crawl(b, u);
     return;

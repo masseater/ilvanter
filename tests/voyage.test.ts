@@ -473,9 +473,10 @@ describe("峠の前夜", () => {
       c.flags.pass_scouted = true;
       delete c.pilots.sou;
     });
-    expect(left.length).toBe(2);
-    expect(left[0]).toContain("囮の灯");
-    expect(left[1]).toContain("何もしない");
+    expect(left.length).toBe(3);
+    expect(left[0]).toContain("早く休ませる");
+    expect(left[1]).toContain("囮の灯");
+    expect(left[2]).toContain("何もしない");
   });
   test("殻の無い乗り手がいれば、梁の殻で出せる殻が増え、積める量が減る", () => {
     const { c, s } = eve();

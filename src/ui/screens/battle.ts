@@ -1,4 +1,15 @@
-import { TERMS, pursuers, tideDays, sparePull, PURSUIT_BOSS, PURSUIT_FOOD, PURSUIT_TIDE } from "../../core/campaign.ts";
+import {
+  TERMS,
+  leavingEnds,
+  leavingWay,
+  pursuers,
+  tideDays,
+  trails,
+  sparePull,
+  PURSUIT_BOSS,
+  PURSUIT_FOOD,
+  PURSUIT_TIDE,
+} from "../../core/campaign.ts";
 import { audio } from "../../audio/audio.ts";
 import {
   adjacentOrSame,
@@ -13,6 +24,7 @@ import {
   ejectSpot,
   salvageWeight,
   silent,
+  reels,
   threatReach,
   apply,
   canAttack,
@@ -324,6 +336,37 @@ export function battleScreen(app: App): Screen {
 
   type Act = { id: Action | "endTurn" | "retreat"; label: string; on: () => void; enabled: boolean; why?: string; tip?: string };
 
+  const confirmLeave = (go: () => void) => {
+    if (!leavingEnds(b)) return go();
+    openDialog(
+      "confirm-end confirm-doom",
+      h("h3", null, "いま帰ると、渡りが終わる"),
+      h("p", null, `残した敵に跡を伝えられ、潮が母脚に追いつく。七番渡りは石になる。${leavingWay(b)}。`),
+      h(
+        "div",
+        { class: "dlg-actions" },
+        h("button", { class: "btn primary", onclick: () => closeDialog() }, "残って戦う"),
+        h(
+          "button",
+          {
+            class: "btn",
+            onclick: () => {
+              closeDialog();
+              go();
+            },
+          },
+          "それでも帰る",
+        ),
+      ),
+    );
+  };
+
+  const leave = (u: Unit) => {
+    const go = () => run({ t: "extract", unit: u.id });
+    if (activeAllies().length === 1) confirmLeave(go);
+    else go();
+  };
+
   const retreat = () => {
     if (busy()) return;
     setRecordEvents(false);
@@ -374,7 +417,7 @@ export function battleScreen(app: App): Screen {
         label: "離脱",
         enabled: onExtract(b, u),
         why: "朱の破線の升でだけ離脱できる",
-        on: () => run({ t: "extract", unit: u.id }),
+        on: () => leave(u),
       });
       out.push({
         id: "overwatch",
@@ -439,7 +482,7 @@ export function battleScreen(app: App): Screen {
           on: () => openDrop(u),
         });
     }
-    if (onlyFootLeft(b)) out.push({ id: "retreat", label: "退く", enabled: true, on: () => retreat() });
+    if (onlyFootLeft(b)) out.push({ id: "retreat", label: "退く", enabled: true, on: () => confirmLeave(retreat) });
     if (undoSnap && u && undoUnit === u.id)
       out.push({ id: "undo", label: app.narrow ? "戻す" : "歩きを戻す", enabled: true, on: () => undoMove() });
     out.push({ id: "endTurn", label: "番を終える", enabled: true, on: () => endTurn() });
@@ -871,6 +914,7 @@ export function battleScreen(app: App): Screen {
         const target = u.loot ? b.pickups.find((p) => p.id === u.loot) : undefined;
         return h("p", { class: "aim-note" }, target ? `次の敵の番に狙う荷　${target.label}` : "狙える荷が無い");
       }
+      if (reels(b, u)) return h("p", { class: "aim-note" }, "よろけている。次の敵の番は動けない");
       if (weapons(u).length && silent(b, u))
         return h("div", null, hornNote(u), h("p", { class: "aim-note" }, "重砲を構え直している。次の敵の番は撃たない"));
       const t = intentOf(b, u);
@@ -1178,7 +1222,7 @@ export function battleScreen(app: App): Screen {
     if (b.units.some((u) => u.side === "enemy" && u.state === "active" && u.ai === "boss") && !seen("boss"))
       return {
         id: "boss",
-        text: `白蛇の背の角が潮を招き、門を立てる。角を鳴らした番、白蛇は撃たない。背を狙って折れば、潮も門も止まる。白蛇を倒すと、従っていた潮が次の番から番ごとに${FLOOD_RATE}升多く流れ込む`,
+        text: `白蛇の背の角が潮を招き、門を立てる。角を鳴らした番、白蛇は撃たない。背を狙って折れば、潮も門も止まり、潮守は去る。折られた白蛇は次の敵の番、動けない。白蛇を倒すと、従っていた潮が次の番から番ごとに${FLOOD_RATE}升多く流れ込む`,
       };
     if (b.units.some((u) => u.side === "enemy" && u.state === "active" && u.ai === "keeper") && !seen("keeper"))
       return { id: "keeper", text: "潮守は潮の中を歩いてくる。白い升の中からも来る" };
@@ -1206,14 +1250,15 @@ export function battleScreen(app: App): Screen {
         { class: "bt-tide" },
         h("span", { class: "lbl" }, "潮"),
         h("span", null, maxAdv > 0 ? `この番の終わりに最大${maxAdv}升進む` : tideLater()),
-        b.tide.pending ? h("span", { class: "red" }, "　角に招かれた列が2升進む") : null,
-        lureWeight(b) >= LURE_AT ? h("span", { class: "red" }, `　荷の匂い　重さ${lureWeight(b)}。番ごとに白化獣が寄る`) : null,
-        b.tide.flood !== undefined ? h("span", { class: "red" }, `　なだれ込む潮　番ごとに＋${FLOOD_RATE}升`) : null,
+        b.tide.pending ? h("span", { class: "red" }, "角に招かれた列が2升進む") : null,
+        lureWeight(b) >= LURE_AT ? h("span", { class: "red" }, `荷の匂い　重さ${lureWeight(b)}。番ごとに白化獣が寄る`) : null,
+        leavingEnds(b) ? h("span", { class: "red ends" }, "いま帰ると潮に追いつかれ、渡りが終わる") : null,
+        b.tide.flood !== undefined ? h("span", { class: "red" }, `なだれ込む潮　番ごとに＋${FLOOD_RATE}升`) : null,
         gateMendTurn(b) !== null
           ? h(
               "span",
               { class: "red" },
-              gateMendTurn(b) === b.turn ? "　崩れた門はこの番の終わりに立ち直る" : `　崩れた門は第${gateMendTurn(b)}番の終わりに立ち直る`,
+              gateMendTurn(b) === b.turn ? "崩れた門はこの番の終わりに立ち直る" : `崩れた門は第${gateMendTurn(b)}番の終わりに立ち直る`,
             )
           : null,
       ),
@@ -1225,7 +1270,9 @@ export function battleScreen(app: App): Screen {
           const pu = pursuers(b);
           const parts = [
             pu.beasts ? `${pu.names}は潮を${tideDays(app.c!, pu.beasts * PURSUIT_TIDE)}日早める` : "",
-            pu.raiders ? `野盗${pu.raiders}人は糧を${pu.raiders * PURSUIT_FOOD}盗む` : "",
+            pu.raiders
+              ? `野盗${pu.raiders}人は糧を${pu.raiders * PURSUIT_FOOD}${trails(app.c!, b.mission) ? "盗み、峠へ先回りする" : "盗む"}`
+              : "",
             pu.boss ? `角の折れていない白蛇は潮を${tideDays(app.c!, PURSUIT_BOSS)}日早め、母脚の最後尾の${TERMS.hornToll}人が呑まれる` : "",
           ].filter(Boolean);
           return parts.length ? h("small", null, `残して帰れば、${parts.join("。")}`) : null;
@@ -1353,11 +1400,22 @@ export function battleScreen(app: App): Screen {
     const walked = out.filter((u) => u.foot);
     const lost = b.units.filter((u) => u.side === "ally" && u.state === "stone");
     const brought = out.flatMap((u) => u.cargo.map((it) => cargoLine(it)));
-    audio.setMood(res === "escaped" ? "hub" : "over");
+    const ends = res === "escaped" && leavingEnds(b);
+    audio.setMood(res === "escaped" && !ends ? "hub" : "over");
     openDialog(
       "end",
       h("p", { class: "kicker" }, m.name),
-      h("h3", null, res === "escaped" ? "母脚へ戻った" : res === "leaderLost" ? "先導が潮に呑まれた" : "誰も戻らなかった"),
+      h(
+        "h3",
+        null,
+        ends
+          ? "戻った母脚に、潮が追いついた"
+          : res === "escaped"
+            ? "母脚へ戻った"
+            : res === "leaderLost"
+              ? "先導が潮に呑まれた"
+              : "誰も戻らなかった",
+      ),
       h(
         "dl",
         null,
@@ -1382,7 +1440,7 @@ export function battleScreen(app: App): Screen {
               app.sync();
             },
           },
-          "甲板へ",
+          ends || res === "leaderLost" ? "続ける" : "甲板へ",
         ),
       ),
     );

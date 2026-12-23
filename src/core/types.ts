@@ -92,6 +92,7 @@ export type Unit = {
   raised?: number;
   rings?: number;
   frenzy?: boolean;
+  reeling?: number;
   home?: { x: number; y: number };
 };
 
@@ -215,6 +216,8 @@ export type Battle = {
   peopleLost?: string[];
   incoming: { turn: number; x: number; y: number; type: string }[];
   ringLimit?: number;
+  tideGap?: number;
+  rested?: boolean;
   stats: { shots: number; hits: number; actions: number; enemyTurns?: number; quietTurns?: number };
 };
 
