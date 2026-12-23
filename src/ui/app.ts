@@ -87,8 +87,9 @@ export class App {
       if (a) this.held.delete(a);
       this.screen?.keyUp?.(e, a);
     });
-    window.addEventListener("pointerdown", () => audio.unlock(), { capture: true });
-    window.addEventListener("keydown", () => audio.unlock(), { capture: true });
+    for (const type of ["pointerdown", "pointerup", "touchend", "click", "keydown"]) {
+      window.addEventListener(type, () => audio.unlock(), { capture: true, passive: true });
+    }
     window.addEventListener("blur", () => this.held.clear());
     this.onResize();
     requestAnimationFrame((t) => this.loop(t));

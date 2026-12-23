@@ -1,3 +1,4 @@
+import { audio } from "../audio/audio.ts";
 import { CAMPAIGN_POLICIES, autoplay, chooseIndex, hubChoice, pickRoute } from "../core/autoplay.ts";
 import { planAlly } from "../core/ai.ts";
 import { pickupsNear, stoneNextTurn, targetableSlots } from "../core/battle.ts";
@@ -15,6 +16,7 @@ declare global {
 
 export function installDebug(app: App) {
   window.__ilv = {
+    audio,
     app,
     fps: () => app.fps(),
     tile: (x: number, y: number) => app.debugTile?.(x, y) ?? null,

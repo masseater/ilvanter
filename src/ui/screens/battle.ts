@@ -1796,7 +1796,7 @@ export function battleScreen(app: App): Screen {
   };
 
   return {
-    mood: b.units.some((u) => u.ai === "boss") ? "boss" : "battle",
+    mood: b.units.some((u) => u.ai === "boss") ? "boss" : m.music === "tension" ? "tension" : "battle",
     mount(_app, el) {
       el.className = "battle-screen";
       root = el;

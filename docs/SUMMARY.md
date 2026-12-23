@@ -14,6 +14,7 @@
 ## デモ版
 
 - [デモ版の中身](demo.md)
+- [曲と効果音](sound.md)
 
 ## 合格条件
 
@@ -28,6 +29,7 @@
   - [7回目の評価の指摘を画面で確かめる](evidence/fixes7.md)
   - [8回目の評価の指摘を画面で確かめる](evidence/fixes8.md)
   - [殻が尽きた渡りの立て直し](evidence/shellless.md)
+  - [曲と効果音の確認](evidence/audio-check.md)
   - [遊ぶ時間の見積もり](evidence/playtime.md)
   - [評価役の試遊 1回目](evidence/review-1.md)
   - [評価役の試遊 2回目](evidence/review-2.md)
