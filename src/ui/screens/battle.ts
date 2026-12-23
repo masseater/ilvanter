@@ -1,4 +1,4 @@
-import { TERMS, pursuers, sparePull, PURSUIT_BOSS, PURSUIT_FOOD, PURSUIT_TIDE } from "../../core/campaign.ts";
+import { TERMS, pursuers, tideDays, sparePull, PURSUIT_BOSS, PURSUIT_FOOD, PURSUIT_TIDE } from "../../core/campaign.ts";
 import { audio } from "../../audio/audio.ts";
 import {
   adjacentOrSame,
@@ -1187,9 +1187,9 @@ export function battleScreen(app: App): Screen {
         (() => {
           const pu = pursuers(b);
           const parts = [
-            pu.beasts ? `${pu.names}は潮を${(pu.beasts * PURSUIT_TIDE).toFixed(1)}日早める` : "",
+            pu.beasts ? `${pu.names}は潮を${tideDays(app.c!, pu.beasts * PURSUIT_TIDE)}日早める` : "",
             pu.raiders ? `野盗${pu.raiders}人は糧を${pu.raiders * PURSUIT_FOOD}盗む` : "",
-            pu.boss ? `角の折れていない白蛇は潮を${PURSUIT_BOSS.toFixed(1)}日早め、母脚の最後尾の${TERMS.hornToll}人が呑まれる` : "",
+            pu.boss ? `角の折れていない白蛇は潮を${tideDays(app.c!, PURSUIT_BOSS)}日早め、母脚の最後尾の${TERMS.hornToll}人が呑まれる` : "",
           ].filter(Boolean);
           return parts.length ? h("small", null, `残して帰れば、${parts.join("。")}`) : null;
         })(),

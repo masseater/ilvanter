@@ -21,6 +21,7 @@ import {
   operable,
   overloaded,
   partByUid,
+  promoted,
   repair,
   repairCost,
   scrapValue,
@@ -38,7 +39,7 @@ import { gather, openRoute, rest, sortie, sortieOf } from "../../core/flow.ts";
 import { SLOTS, SLOT_NAME, type PartState, type Slot } from "../../core/types.ts";
 import { RELICS, relicNote } from "../../data/relics.ts";
 import { part } from "../../data/parts.ts";
-import { SPEAKERS, TRAITS, rankOptions } from "../../data/roster.ts";
+import { SPEAKERS, TRAITS, owedTraits, rankOptions } from "../../data/roster.ts";
 import { node } from "../../data/route.ts";
 import { sceneBg } from "../../core/story.ts";
 import { drawFrame } from "../../render/frameArt.ts";
@@ -102,6 +103,7 @@ export function hubScreen(app: App): Screen {
   let topEl: HTMLElement;
   let root: HTMLElement;
   let rankLater = false;
+  let rankFirst: string | undefined;
   const bg = c.node === "start" ? "outpost" : sceneBg(node(c.node).scene || "opening");
 
   const redraw = () => {
@@ -389,19 +391,18 @@ export function hubScreen(app: App): Screen {
             "div",
             null,
             h("h3", null, p.name, h("small", null, `　位${p.rank}`)),
-            c.pendingRank.includes(p.id) && rankLater
+            p.alive && owedTraits(p) > 0 && rankLater
               ? h(
                   "button",
                   {
                     class: "btn primary",
                     onclick: () => {
-                      c.pendingRank.splice(c.pendingRank.indexOf(p.id), 1);
-                      c.pendingRank.unshift(p.id);
+                      rankFirst = p.id;
                       rankLater = false;
                       redraw();
                     },
                   },
-                  "位が上がった。技を選ぶ",
+                  `位が上がった。技を選ぶ${owedTraits(p) > 1 ? `（あと${owedTraits(p)}つ）` : ""}`,
                 )
               : null,
             h(
@@ -439,18 +440,11 @@ export function hubScreen(app: App): Screen {
   const rankDialog = () => {
     root.querySelector(".rank-dlg")?.remove();
     if (rankLater) return;
-    const id = c.pendingRank[0];
-    if (!id) return;
-    const p = c.pilots[id];
-    if (!p) {
-      c.pendingRank.shift();
-      return;
-    }
+    const waiting = promoted(c);
+    const p = waiting.find((x) => x.id === rankFirst) ?? waiting[0];
+    if (!p) return;
+    const left = owedTraits(p);
     const opts = rankOptions(p);
-    if (!opts.length) {
-      c.pendingRank.shift();
-      return rankDialog();
-    }
     audio.play("rank");
     root.append(
       h(
@@ -461,7 +455,7 @@ export function hubScreen(app: App): Screen {
           { class: "panel" },
           h("p", { class: "kicker" }, "位が上がった"),
           h("h2", null, `${p.name}　位${p.rank}`),
-          h("p", null, "身につける技をひとつ選ぶ。"),
+          h("p", null, left > 1 ? `身につける技をひとつ選ぶ。このあと、もう${left - 1}つ選べる。` : "身につける技をひとつ選ぶ。"),
           h(
             "div",
             { class: "rank-opts" },
@@ -472,7 +466,6 @@ export function hubScreen(app: App): Screen {
                   class: "rank-opt",
                   onclick: () => {
                     p.traits.push(t);
-                    c.pendingRank.shift();
                     act(() => {}, "seal");
                   },
                 },

@@ -1,5 +1,5 @@
 import { part } from "../data/parts.ts";
-import { PILOTS, START_FRAMES } from "../data/roster.ts";
+import { PILOTS, START_FRAMES, owedTraits } from "../data/roster.ts";
 import { RELICS } from "../data/relics.ts";
 import { INJURY_DAYS, TRAIT_VALUE } from "../data/rules.ts";
 import { PASS_GATHER_DAY, ROUTE, node } from "../data/route.ts";
@@ -77,7 +77,6 @@ export type Campaign = {
   uid: number;
   difficulty: Difficulty;
   cycle: number;
-  pendingRank: string[];
   rescued?: string[];
 };
 
@@ -95,6 +94,7 @@ export const crewRepair = (c: Campaign) => CREW_REPAIR + Number(c.flags.crew ?? 
 export type Echo = { rescued: string[]; horn: boolean; shellless: boolean };
 
 export const ECHO_GATE_HP = GATE_HP + 4;
+export const gateHp = (c: Campaign) => (c.flags.echo_gate ? ECHO_GATE_HP : GATE_HP);
 
 export function echoOf(c: Campaign): Echo {
   return { rescued: [...(c.rescued ?? [])], horn: !!c.flags.horn_broken, shellless: !!c.flags.pass_failed };
@@ -121,7 +121,6 @@ export function newCampaign(seed: number, difficulty: Difficulty, cycle: number,
     uid: 0,
     difficulty,
     cycle,
-    pendingRank: [],
   };
   const pilotsFor = ["sendo", "haru"];
   START_FRAMES.forEach((t, i) => {
@@ -210,6 +209,7 @@ export const TERMS = {
   cliffShort: 1,
   hornToll: 5,
   rationToll: 1,
+  lateKeepers: 1,
 };
 
 export function holdWeight(c: Campaign): number {
@@ -247,6 +247,8 @@ export function tidePerDay(c: Campaign): number {
   return base + tidePressure(c);
 }
 
+export const tideDays = (c: Campaign, x: number): string => (x / tidePerDay(c)).toFixed(1);
+
 export function overloaded(c: Campaign): boolean {
   return holdWeight(c) > holdCapacity(c);
 }
@@ -258,7 +260,9 @@ export function travelDays(c: Campaign, to: string): number {
 }
 
 export function consumption(c: Campaign): number {
-  return Math.ceil(c.res.people / ((c.flags.ration ? 13 : 10) - (c.difficulty === "hard" ? 1 : 0)));
+  const eaters = c.difficulty === "hard" ? 9 : 10;
+  const full = Math.ceil(c.res.people / eaters);
+  return c.flags.ration ? Math.min(Math.ceil(c.res.people / (eaters + 3)), Math.max(1, full - 1)) : full;
 }
 
 export function daysUntilCaught(c: Campaign): number {
@@ -271,25 +275,27 @@ export function tidePress(c: Campaign): number {
   return m >= 3.5 ? 0 : Math.min(4, Math.ceil((3.5 - m) * 2));
 }
 
+const TIDE_CHOICES: Record<string, { flag: string; lag: number; cause: string }> = {
+  marsh: { flag: "marsh_reeds", lag: -TERMS.marshHaste, cause: "葦原を回った" },
+  weir: { flag: "weir_shut", lag: TERMS.weirDelay, cause: "水門を閉じた" },
+  tunnel: { flag: "tunnel_sealed", lag: -TERMS.tunnelHaste, cause: "東口を崩した" },
+};
+
 export function fieldMission(c: Campaign, missionId: string): MissionDef {
   const m = mission(missionId);
   let enemies = [...m.enemies];
   if (missionId === "hollow" && c.relics.includes("heart")) enemies.push({ x: 14, y: 1, type: "keeper" });
-  let tide = m.tide;
+  const turn = TIDE_CHOICES[missionId];
+  const tide = {
+    ...m.tide,
+    ...(turn ? { haste: Math.max(0, -turn.lag) } : {}),
+    ...(turn && c.flags[turn.flag] ? { lag: turn.lag, cause: turn.cause } : {}),
+  };
   let pickups = m.pickups;
   let reinforcements = m.reinforcements;
-  if (missionId === "marsh" && c.flags.marsh_reeds) {
-    enemies = enemies.filter((e) => e.type !== "beast");
-    tide = { ...tide, delay: Math.max(0, tide.delay - TERMS.marshHaste) };
-  }
-  if (missionId === "weir" && c.flags.weir_shut) {
-    tide = { ...tide, delay: tide.delay + TERMS.weirDelay };
-    pickups = pickups.filter((p) => p.id !== "upstream");
-  }
-  if (missionId === "tunnel" && c.flags.tunnel_sealed) {
-    reinforcements = (reinforcements ?? []).filter((r) => r.type !== "beast");
-    tide = { ...tide, delay: Math.max(0, tide.delay - TERMS.tunnelHaste) };
-  }
+  if (missionId === "marsh" && c.flags.marsh_reeds) enemies = enemies.filter((e) => e.type !== "beast");
+  if (missionId === "weir" && c.flags.weir_shut) pickups = pickups.filter((p) => p.id !== "upstream");
+  if (missionId === "tunnel" && c.flags.tunnel_sealed) reinforcements = (reinforcements ?? []).filter((r) => r.type !== "beast");
   if (missionId === "pass") {
     const spots = [
       [3, 2],
@@ -310,7 +316,7 @@ export function battlePress(c: Campaign, missionId: string): TidePlan {
 }
 
 export function passLate(c: Campaign): number {
-  return Math.max(0, Math.min(1, c.day - PASS_GATHER_DAY));
+  return Math.max(0, Math.min(TERMS.lateKeepers, c.day - PASS_GATHER_DAY));
 }
 
 export function passKeepers(c: Campaign): number {
@@ -413,7 +419,8 @@ export function startBattle(c: Campaign, missionId: string, chosen: string[]): B
     if (c.flags.echo_horn) u.parts.back = { ...u.parts.back, def: "back_horn_mended", hp: part("back_horn_mended").armor };
   }
   if (c.flags.eda_hesitates && missionId === "pass") b.ringLimit = TERMS.edaRings;
-  if (c.flags.echo_gate) for (const i of b.gate ?? []) b.pillarHp[i] = ECHO_GATE_HP;
+  if (missionId === "pass") b.gateHp = gateHp(c);
+  for (const i of b.gate ?? []) b.pillarHp[i] = b.gateHp ?? GATE_HP;
   pressTide(b, battlePress(c, missionId));
   return b;
 }
@@ -425,13 +432,14 @@ export const canGrow = (p: Pilot | undefined): p is Pilot => !!p && p.alive && p
 export const nextRankXp = (p: Pilot): number | undefined => XP_RANK[p.rank];
 export const injuryDays = (p: Pilot) => INJURY_DAYS - (p.traits.includes("sturdy") ? TRAIT_VALUE.sturdy : 0);
 
-export function gainXp(c: Campaign, p: Pilot, n: number): { gain: number; rankUp: boolean } {
+export const promoted = (c: Campaign): Pilot[] => Object.values(c.pilots).filter((p) => p.alive && owedTraits(p) > 0);
+
+export function gainXp(p: Pilot, n: number): { gain: number; rankUp: boolean } {
   if (!canGrow(p)) return { gain: 0, rankUp: false };
   const before = p.rank;
   p.xp += n;
   while (p.rank < MAX_RANK && p.xp >= XP_RANK[p.rank]!) p.rank++;
   const rankUp = p.rank > before;
-  if (rankUp && !c.pendingRank.includes(p.id)) c.pendingRank.push(p.id);
   return { gain: n, rankUp };
 }
 
@@ -549,7 +557,7 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
     if (u.side !== "ally" || !u.pilotId || u.foot) continue;
     const p = c.pilots[u.pilotId];
     if (!p || !p.alive) continue;
-    xp.push({ pilot: p.id, ...gainXp(c, p, 2 + u.kills + (u.state === "out" ? 1 : 0)) });
+    xp.push({ pilot: p.id, ...gainXp(p, 2 + u.kills + (u.state === "out" ? 1 : 0)) });
   }
   for (const it of robbed(b)) if (it.kind === "relic") c.flags[`robbed_${it.id}`] = true;
   if (b.mission === "pass" && c.frames.some((f) => operable(c, f) && !b.units.some((u) => u.frameId === f.id))) c.flags.pass_reserve = true;
@@ -569,11 +577,11 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
   const pu = pursuers(b);
   if (pu.beasts) {
     c.tide += pu.beasts * PURSUIT_TIDE;
-    pursuit.push(`残した${pu.names}が母脚の跡を潮へ伝えた。潮が${(pu.beasts * PURSUIT_TIDE).toFixed(1)}日ぶん近づいた`);
+    pursuit.push(`残した${pu.names}が母脚の跡を潮へ伝えた。潮が${tideDays(c, pu.beasts * PURSUIT_TIDE)}日ぶん近づいた`);
   }
   if (pu.boss) {
     c.tide += PURSUIT_BOSS;
-    pursuit.push(`角の折れていない白蛇が背後で鳴いた。潮が${PURSUIT_BOSS.toFixed(1)}日ぶん近づいた`);
+    pursuit.push(`角の折れていない白蛇が背後で鳴いた。潮が${tideDays(c, PURSUIT_BOSS)}日ぶん近づいた`);
     if (b.units.some((u) => u.side === "ally" && !u.foot && u.state === "out")) {
       const toll = Math.min(c.res.people, TERMS.hornToll);
       c.res.people -= toll;
@@ -651,7 +659,7 @@ export function mount(c: Campaign, frameId: string, slot: Slot, uid: string | nu
   return null;
 }
 
-export const FRAME_NAMES = ["クグイ", "ヒバリ", "シギ", "ツバメ", "カケス"];
+export const FRAME_NAMES = ["クグイ", "モズ", "シギ", "ツバメ", "カケス"];
 
 function buildFrameFrom(c: Campaign, defs: string[]): FrameBuild {
   const f = emptyFrame(c);

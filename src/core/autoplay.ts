@@ -16,6 +16,7 @@ import {
   jettison,
   mount,
   partByUid,
+  promoted,
   repair,
   repairCost,
   spareParts,
@@ -38,7 +39,7 @@ import {
 } from "./flow.ts";
 import { consumption, daysUntilCaught, gatherYield } from "./campaign.ts";
 import { int, seedRng } from "./rng.ts";
-import { rankOptions } from "../data/roster.ts";
+import { owedTraits, rankOptions } from "../data/roster.ts";
 import type { Slot } from "./types.ts";
 
 export type CampaignPolicy = {
@@ -53,6 +54,8 @@ export type CampaignPolicy = {
   sorties: number;
   forage: number;
   battleBy?: Record<string, AllyPolicy>;
+  wander?: boolean;
+  thrift?: boolean;
 };
 
 export const CAMPAIGN_POLICIES: CampaignPolicy[] = [
@@ -156,6 +159,8 @@ export function chooseIndex(
     }
     return labels.findIndex((o) => o.enabled);
   };
+  const enabled = labels.map((l, i) => ({ l, i })).filter((o) => o.l.enabled);
+  if (p.wander) return enabled[int(rng, enabled.length)]!.i;
   const st = c.stage;
   const id = st.t === "scene" ? st.id : "";
   if (id === "elm" && labels.some((l) => l.label.includes("連れて")))
@@ -190,7 +195,6 @@ export function chooseIndex(
   if (id === "ev_shift") return p.lighten ? pick("下ろす") : pick("積み直す", "下ろす");
   if (id === "ev_bell") return p.lighten ? pick("ばらして") : pick("積んだまま");
   if (id === "ev_stash") return p.lighten ? pick("ばらす") : pick("積んでおく");
-  const enabled = labels.map((l, i) => ({ l, i })).filter((o) => o.l.enabled);
   return enabled[int(rng, enabled.length)]!.i;
 }
 
@@ -204,14 +208,7 @@ export function hubChoice(c: Campaign, p: CampaignPolicy): "rest" | "gather" | "
 const SLOT_ORDER: Slot[] = ["armR", "armL", "back"];
 
 export function autoHub(c: Campaign, p: CampaignPolicy) {
-  for (const id of [...c.pendingRank]) {
-    const pl = c.pilots[id];
-    if (pl) {
-      const t = rankOptions(pl)[0];
-      if (t) pl.traits.push(t);
-    }
-    c.pendingRank = c.pendingRank.filter((x) => x !== id);
-  }
+  for (const pl of promoted(c)) while (owedTraits(pl)) pl.traits.push(rankOptions(pl)[0]!);
   const needCore = c.frames.some((f) => !partByUid(c, f.slots.core) || partByUid(c, f.slots.core)!.hp <= 0);
   for (const sp of spareParts(c)) {
     const d = part(sp.def);
@@ -223,12 +220,12 @@ export function autoHub(c: Campaign, p: CampaignPolicy) {
     for (const s of ["core", "legs", "armR", "armL", "back"] as Slot[]) {
       const uid = f.slots[s];
       const inst = partByUid(c, uid);
-      if (uid && inst && inst.hp < part(inst.def).armor * 0.5 && repairCost(c, uid) > 0) repair(c, uid);
+      if (uid && inst && inst.hp < part(inst.def).armor * 0.5 && repairCost(c, uid) > 0 && !p.thrift) repair(c, uid);
     }
   for (const sp of spareParts(c)) if (part(sp.def).slot === "core" && sp.hp <= 0) repair(c, sp.uid);
   const coreless = c.frames.filter((f) => !partByUid(c, f.slots.core) || partByUid(c, f.slots.core)!.hp <= 0).length;
   const spareCores = spareParts(c).filter((x) => part(x.def).slot === "core" && x.hp > 0).length;
-  for (let i = spareCores; i < coreless; i++) if (!forgeCore(c)) break;
+  for (let i = spareCores; i < coreless && !p.thrift; i++) if (!forgeCore(c)) break;
   for (let i = 0; i < 3; i++) if (!buildFrame(c)) break;
   for (const f of c.frames) {
     for (const s of ["core", "legs"] as Slot[]) {

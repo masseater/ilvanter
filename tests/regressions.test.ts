@@ -548,26 +548,33 @@ describe("選んだことは戦場で約束どおりに効く", () => {
     return c;
   };
   const kinds = (b: Battle) => b.units.filter((u) => u.side === "enemy").map((u) => u.frameId);
+  const moves = (flags: Record<string, boolean>, mission: string) => {
+    for (let turns = 1; turns < 12; turns++) {
+      const { b } = run(camp(flags), mission, turns);
+      if (b.tide.front.some((f) => f < b.w)) return turns;
+    }
+    return 99;
+  };
 
   test("隧道の東口を崩すと、獣の増援は来ず、潮が一番早く動く", () => {
     const open = run(camp({ tunnel_sealed: false }), "tunnel");
     const sealed = run(camp({ tunnel_sealed: true }), "tunnel");
     expect(open.spawned).toContain("beast");
     expect(sealed.spawned).not.toContain("beast");
-    expect(sealed.b.tide.delay).toBe(open.b.tide.delay - 1);
+    expect(moves({ tunnel_sealed: true }, "tunnel")).toBe(moves({ tunnel_sealed: false }, "tunnel") - 1);
   });
 
   test("沼の葦原を回ると大きな獣を一頭やり過ごし、潮が一番早く来る", () => {
     const flat = run(camp({ marsh_reeds: false }), "marsh", 1);
     const reeds = run(camp({ marsh_reeds: true }), "marsh", 1);
     expect(kinds(flat.b).filter((k) => k === "beast").length - kinds(reeds.b).filter((k) => k === "beast").length).toBe(1);
-    expect(reeds.b.tide.delay).toBe(flat.b.tide.delay - 1);
+    expect(moves({ marsh_reeds: true }, "marsh")).toBe(moves({ marsh_reeds: false }, "marsh") - 1);
   });
 
   test("堰の水門を閉じると潮が二番遅れ、流されるのは上流の糧の樽だけ", () => {
     const open = run(camp({ weir_shut: false }), "weir", 1);
     const shut = run(camp({ weir_shut: true }), "weir", 1);
-    expect(shut.b.tide.delay).toBe(open.b.tide.delay + 2);
+    expect(moves({ weir_shut: true }, "weir")).toBe(moves({ weir_shut: false }, "weir") + 2);
     const labels = (b: Battle) => b.pickups.map((p) => p.label);
     expect(labels(open.b).filter((l) => !labels(shut.b).includes(l))).toEqual(["流れ着いた糧の樽"]);
   });

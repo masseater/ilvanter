@@ -34,6 +34,7 @@ import { tidePlanNote } from "../../core/battle.ts";
 import { mission } from "../../data/missions.ts";
 import { ENEMIES, part } from "../../data/parts.ts";
 import { ROUTE, node, type RouteNode } from "../../data/route.ts";
+import { UNIT, X1, labelSide, narrowX, placeLabels, widePos, wideX } from "../../render/mapLabels.ts";
 import { MINCHO, GOTHIC, P, hash2 } from "../../render/palette.ts";
 import { fillPaper, hatch, inkCircle } from "../../render/paper.ts";
 import { drawScenery } from "../../render/scenery.ts";
@@ -81,9 +82,6 @@ export function routeScreen(app: App): Screen {
   let hoverNode: string | null = null;
   let side: HTMLElement;
   let topEl: HTMLElement;
-  const X0 = -2.2;
-  const X1 = Math.max(...ROUTE.map((n) => n.x)) + 0.4;
-  const UNIT = 92;
   const NX0 = Math.min(c.tide, node(c.node).x) - 0.55;
   let scrollY = -1;
   const mapBox = () => {
@@ -101,15 +99,11 @@ export function routeScreen(app: App): Screen {
       if (scrollY < 0) scrollY = clampScroll(UNIT * (node(c.node).x - NX0) - 90);
       return mapBox().top + 30 + UNIT * (t - NX0) - scrollY;
     }
-    const left = 40;
-    const right = app.w - 350;
-    return right - ((right - left) * (t - X0)) / (X1 - X0);
+    return wideX(app.w, t);
   };
   const pos = (n: RouteNode) => {
-    if (app.narrow) return { x: 58 + (app.w - 116) * n.y, y: tideX(n.x) };
-    const topY = 160;
-    const bottom = app.h - 90;
-    return { x: tideX(n.x), y: topY + (bottom - topY) * n.y };
+    if (app.narrow) return { x: narrowX(app.w, n), y: tideX(n.x) };
+    return widePos(app.w, app.h, n);
   };
   const options = () => node(c.node).next.filter((n) => canTravel(c, n));
 
@@ -368,8 +362,13 @@ export function routeScreen(app: App): Screen {
         }
       }
       g.setLineDash([]);
-      for (const n of ROUTE) {
-        if (n.secret && c.cycle < 2) continue;
+      const shown = ROUTE.filter((n) => !n.secret || c.cycle >= 2);
+      g.font = `bold 14px ${MINCHO}`;
+      const dys = placeLabels(
+        shown.map((n) => ({ ...pos(n), w: g.measureText(n.label).width + 10 })),
+        (i) => labelSide(shown[i]!, app.narrow),
+      );
+      for (const n of shown) {
         const p = pos(n);
         const swallowed = !!c.flags[`swallowed_${n.id}`];
         const here = n.id === c.node;
@@ -397,19 +396,24 @@ export function routeScreen(app: App): Screen {
         g.textAlign = "center";
         g.textBaseline = "middle";
         g.fillText(KIND_MARK[n.kind], p.x, p.y + 1);
-        g.font = `${focus ? "bold " : ""}14px ${MINCHO}`;
-        const lw = g.measureText(n.label).width + 10;
-        const ly = !app.narrow && n.x % 2 === 1 ? p.y - 36 : p.y + 36;
-        g.fillStyle = "rgba(232,225,204,0.92)";
-        g.fillRect(p.x - lw / 2, ly - 9, lw, 19);
-        g.fillStyle = swallowed ? P.tideEdge : P.ink;
-        g.fillText(n.label, p.x, ly);
         if (here) {
           g.strokeStyle = P.red;
           g.lineWidth = 2.5;
           g.strokeRect(p.x - 24, p.y - 24, 48, 48);
         }
       }
+      shown.forEach((n, i) => {
+        const p = pos(n);
+        const swallowed = !!c.flags[`swallowed_${n.id}`];
+        const focus = n.id === sel || n.id === hoverNode;
+        g.font = `${focus ? "bold " : ""}14px ${MINCHO}`;
+        const lw = g.measureText(n.label).width + 10;
+        const ly = p.y + dys[i]!;
+        g.fillStyle = "rgba(232,225,204,0.92)";
+        g.fillRect(p.x - lw / 2, ly - 9, lw, 19);
+        g.fillStyle = swallowed ? P.tideEdge : P.ink;
+        g.fillText(n.label, p.x, ly);
+      });
       g.textBaseline = "alphabetic";
       g.fillStyle = P.ink2;
       g.font = `14px ${MINCHO}`;

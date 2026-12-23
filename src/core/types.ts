@@ -111,7 +111,7 @@ export type MissionDef = {
   map: string[];
   height?: string[];
   extract: "west" | { x: number; y: number }[];
-  tide: { start: number; every: number; delay: number; rowJitter: number[] };
+  tide: { start: number; every: number; delay: number; rowJitter: number[]; lag?: number; haste?: number; cause?: string };
   allyStart: { x: number; y: number }[];
   enemies: { x: number; y: number; type: string; want?: string }[];
   reinforcements?: { turn: number; x: number; y: number; type: string }[];
@@ -138,6 +138,7 @@ export type TideState = {
   acc: number;
   rate: number;
   surge?: number;
+  lag?: number;
   delay: number;
   jitter: number[];
   extra: number[];
@@ -196,6 +197,7 @@ export type Battle = {
   gate?: number[];
   gateFell?: Record<number, number>;
   gateHit?: number;
+  gateHp?: number;
   rev?: number;
   extract: boolean[];
   units: Unit[];

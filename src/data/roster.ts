@@ -27,8 +27,17 @@ export const RANK_TRAITS: PilotTrait[][] = [
 
 const TRAIT_POOL: PilotTrait[] = ["marksman", "steady", "swift", "scavenger", "sturdy"];
 
+export function owedTraits(p: Pilot): number {
+  const base = PILOTS[p.id];
+  return base ? Math.max(0, base.traits.length + p.rank - base.rank - p.traits.length) : 0;
+}
+
 export function rankOptions(p: Pilot): PilotTrait[] {
-  const first = (RANK_TRAITS[Math.min(p.rank - 2, RANK_TRAITS.length - 1)] ?? []).filter((t) => !p.traits.includes(t));
+  const base = PILOTS[p.id];
+  const learned = p.traits.filter((t) => !base?.traits.includes(t));
+  const tiers = RANK_TRAITS.slice((base?.rank ?? 1) - 1, Math.max(1, p.rank - 1));
+  const tier = tiers.find((ts) => !ts.some((t) => learned.includes(t))) ?? tiers.at(-1) ?? [];
+  const first = tier.filter((t) => !p.traits.includes(t));
   for (const t of TRAIT_POOL) if (first.length < 2 && !p.traits.includes(t) && !first.includes(t)) first.push(t);
   return first;
 }
