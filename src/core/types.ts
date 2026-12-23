@@ -90,6 +90,7 @@ export type Unit = {
   raised?: number;
   rings?: number;
   frenzy?: boolean;
+  home?: { x: number; y: number };
 };
 
 export type Pickup = {
@@ -191,6 +192,7 @@ export type Battle = {
   pillarHp: number[];
   gate?: number[];
   gateFell?: Record<number, number>;
+  gateHit?: number;
   rev?: number;
   extract: boolean[];
   units: Unit[];

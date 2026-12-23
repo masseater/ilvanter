@@ -1,4 +1,4 @@
-import { pursuers, PURSUIT_BOSS, PURSUIT_FOOD, PURSUIT_TIDE } from "../../core/campaign.ts";
+import { TERMS, pursuers, PURSUIT_BOSS, PURSUIT_FOOD, PURSUIT_TIDE } from "../../core/campaign.ts";
 import { audio } from "../../audio/audio.ts";
 import {
   adjacentOrSame,
@@ -1131,7 +1131,7 @@ export function battleScreen(app: App): Screen {
     if (gateClosed(b) && !seen("gate"))
       return {
         id: "gate",
-        text: `西の口は塩の門で閉じている。［門を撃つ${app.key("breach")}］で崩すか、白蛇の背の角を折る。徒歩の者は門の隙間を抜けられる`,
+        text: `西の口は塩の門で閉じている。［門を撃つ${app.key("breach")}］で崩すか、白蛇の背の角を折る。門を撃たれた白蛇は早めに角を鳴らし、次の番に角が撃てる。徒歩の者は門の隙間を抜けられる`,
       };
     if (allies.some((u) => u.foot) && !seen("foot"))
       return { id: "foot", text: `殻を失った乗り手は歩いて逃げられる。隣の僚機で［背負う${app.key("carry")}］` };
@@ -1182,8 +1182,8 @@ export function battleScreen(app: App): Screen {
           const pu = pursuers(b);
           const parts = [
             pu.beasts ? `${pu.names}は潮を${(pu.beasts * PURSUIT_TIDE).toFixed(1)}日早める` : "",
-            pu.raiders ? `野盗${pu.raiders}は糧を${pu.raiders * PURSUIT_FOOD}盗む` : "",
-            pu.boss ? `角の折れていない白蛇は潮を${PURSUIT_BOSS.toFixed(1)}日早める` : "",
+            pu.raiders ? `野盗${pu.raiders}人は糧を${pu.raiders * PURSUIT_FOOD}盗む` : "",
+            pu.boss ? `角の折れていない白蛇は潮を${PURSUIT_BOSS.toFixed(1)}日早め、母脚の最後尾の${TERMS.hornToll}人が呑まれる` : "",
           ].filter(Boolean);
           return parts.length ? h("small", null, `残して帰れば、${parts.join("。")}`) : null;
         })(),

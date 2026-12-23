@@ -70,7 +70,7 @@ export type Effect = {
 
 export type Step =
   | { s: string; t: string }
-  | { choice: { label: string; if?: Cond; then: Step[] }[] }
+  | { choice: { label: string; if?: Cond; why?: string; then: Step[] }[] }
   | { if: Cond; then: Step[]; else?: Step[] }
   | { do: Effect }
   | { battle: string }
@@ -80,7 +80,7 @@ export type Scene = { id: string; bg: string; steps: Step[] };
 
 export type Op =
   | { op: "say"; s: string; t: string }
-  | { op: "choice"; options: { label: string; if?: Cond; to: number }[] }
+  | { op: "choice"; options: { label: string; if?: Cond; why?: string; to: number }[] }
   | { op: "jumpUnless"; cond: Cond; to: number }
   | { op: "jump"; to: number }
   | { op: "do"; effect: Effect }
@@ -111,7 +111,7 @@ export function compile(steps: Step[]): Op[] {
         ops.push(c);
         const ends: number[] = [];
         for (const o of st.choice) {
-          c.options.push({ label: o.label, if: o.if, to: ops.length });
+          c.options.push({ label: o.label, if: o.if, why: o.why, to: ops.length });
           emit(o.then);
           ends.push(ops.length);
           ops.push({ op: "jump", to: -1 });
@@ -145,6 +145,31 @@ export function test(c: Campaign, cond: Cond): boolean {
   }
   if ("all" in cond) return cond.all.every((x) => test(c, x));
   return cond.any.some((x) => test(c, x));
+}
+
+export function lacking(c: Campaign, cond: Cond): string[] {
+  if (test(c, cond)) return [];
+  if ("scrap" in cond) return [`資材が${cond.scrap}要る（いま${c.res.scrap}）`];
+  if ("provisions" in cond) return [`糧が${cond.provisions}要る（いま${c.res.provisions}）`];
+  if ("relic" in cond) return [`${RELIC_NAME[cond.relic] ?? "遺物"}を積んでいない`];
+  if ("spare" in cond) return ["予備の部位が無い"];
+  if ("hasPart" in cond) return [`${part(cond.hasPart).name}が無い`];
+  if ("damaged" in cond) return ["傷んだ部位が無い"];
+  if ("alive" in cond) return [`${PILOTS[cond.alive]?.name ?? "乗り手"}がいない`];
+  if ("margin" in cond) return [`潮まで${cond.margin}日の間が要る（いま${fmtDays(daysUntilCaught(c))}日）`];
+  if ("all" in cond) return cond.all.flatMap((x) => lacking(c, x));
+  return [];
+}
+
+function supplied(c0: Campaign, cond: Cond): Campaign {
+  const c = structuredClone(c0);
+  const raise = (x: Cond) => {
+    if ("scrap" in x) c.res.scrap = Math.max(c.res.scrap, x.scrap);
+    else if ("provisions" in x) c.res.provisions = Math.max(c.res.provisions, x.provisions);
+    else if ("all" in x) x.all.forEach(raise);
+  };
+  raise(cond);
+  return c;
 }
 
 export function applyEffect(c: Campaign, e: Effect): string[] {
@@ -208,7 +233,7 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
     if (worn.length) notes.push(`予備の部位${worn.length}つの装甲が${e.wearSpares}減った`);
   }
   if (e.sellSpares) {
-    const spares = spareParts(c);
+    const spares = spareParts(c).filter((sp) => part(sp.def).value > 0);
     for (const sp of spares) jettison(c, { uid: sp.uid });
     c.res.provisions += spares.length * e.sellSpares;
     if (spares.length) notes.push(`予備の部位${spares.length}つを糧${spares.length * e.sellSpares}に換えた`);
@@ -361,8 +386,12 @@ export function outcome(a: Campaign, b: Campaign): string[] {
   const out: string[] = [];
   if (b.day > a.day) out.push(`${b.day - a.day}日が過ぎる`);
   const names: Record<GiveKey, string> = { people: "人", provisions: "糧", scrap: "資材" };
+  const eaten = consumption(a) === consumption(b) && b.res.provisions > 0 ? consumption(a) * (b.day - a.day) : 0;
+  const found = b.res.provisions - a.res.provisions + eaten;
   for (const k of ["people", "provisions", "scrap"] as GiveKey[])
-    if (b.res[k] !== a.res[k]) out.push(`${names[k]}${sign(b.res[k] - a.res[k])}`);
+    if (k === "provisions" && eaten && found > 0)
+      out.push(`糧${found === eaten ? "±0" : sign(found - eaten)}（得る${found}、食べる${eaten}）`);
+    else if (b.res[k] !== a.res[k]) out.push(`${names[k]}${sign(b.res[k] - a.res[k])}`);
   if (consumption(b) !== consumption(a)) out.push(`糧の減り 一日${consumption(a)}→${consumption(b)}`);
   for (const id of Object.keys(b.pilots)) if (!a.pilots[id]) out.push(`${b.pilots[id]!.name}が加わる`);
   if (b.frames.length !== a.frames.length) out.push(`殻${sign(b.frames.length - a.frames.length)}`);
@@ -396,12 +425,41 @@ export function outcome(a: Campaign, b: Campaign): string[] {
 }
 
 export function preview(c: Campaign, ops: Op[], at: number, index: number): string[] {
-  return outcome(c, dryRun(c, ops, at, index));
+  const op = ops[at];
+  const cond = op?.op === "choice" ? op.options[index]?.if : undefined;
+  const from = cond && !test(c, cond) ? supplied(c, cond) : c;
+  return outcome(from, dryRun(from, ops, at, index));
+}
+
+export type Fight = "must" | "may" | "none";
+
+export function sceneFight(id: string): Fight {
+  if (!id) return "none";
+  const ops = sceneOps(id);
+  const seen = new Set<number>();
+  let fight = false;
+  let peace = false;
+  const open = [0];
+  while (open.length) {
+    const pc = open.pop()!;
+    if (seen.has(pc)) continue;
+    seen.add(pc);
+    const op = ops[pc];
+    if (!op || op.op === "end") peace = true;
+    else if (op.op === "battle") fight = true;
+    else if (op.op === "choice") open.push(...op.options.map((o) => o.to));
+    else if (op.op === "jump") open.push(op.to);
+    else {
+      open.push(pc + 1);
+      if (op.op === "jumpUnless") open.push(op.to);
+    }
+  }
+  return fight ? (peace ? "may" : "must") : "none";
 }
 
 export type Shown =
   | { kind: "say"; s: string; t: string }
-  | { kind: "choice"; options: { label: string; index: number; enabled: boolean; fx: string[] }[] }
+  | { kind: "choice"; options: { label: string; index: number; enabled: boolean; why: string; fx: string[] }[] }
   | { kind: "battle"; mission: string }
   | { kind: "end"; to: "hub" | "route" | "demoEnd" };
 
@@ -422,12 +480,17 @@ export function advance(c: Campaign): Shown {
       case "choice":
         return {
           kind: "choice",
-          options: op.options.map((o, i) => ({
-            label: fill(c, o.label, { ops, pc: st.pc }),
-            index: i,
-            enabled: !o.if || test(c, o.if),
-            fx: preview(c, ops, st.pc, i),
-          })),
+          options: op.options.map((o, i) => {
+            const enabled = !o.if || test(c, o.if);
+            const lack = enabled || !o.if ? [] : lacking(c, o.if);
+            return {
+              label: fill(c, o.label, { ops, pc: st.pc }),
+              index: i,
+              enabled,
+              why: enabled ? "" : lack.join("、") || (o.why ?? ""),
+              fx: preview(c, ops, st.pc, i),
+            };
+          }),
         };
       case "jumpUnless":
         st.pc = test(c, op.cond) ? st.pc + 1 : op.to;

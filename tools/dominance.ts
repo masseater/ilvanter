@@ -7,6 +7,7 @@ import { PILOTS, START_FRAMES } from "../src/data/roster.ts";
 import { CAMPAIGN_POLICIES, autoplay } from "../src/core/autoplay.ts";
 import { echoOf, newCampaign, pursuers, PURSUIT_TIDE, PURSUIT_FOOD, type Echo } from "../src/core/campaign.ts";
 import type { Pilot, Slot } from "../src/core/types.ts";
+import { pool } from "./pool.ts";
 
 setEnemyPlanner(planEnemy);
 setLootPicker(chooseLoot);
@@ -56,6 +57,106 @@ const N = Number(process.argv[2] ?? 200);
 const C = Number(process.argv[3] ?? 200);
 const S = Number(process.argv[4] ?? 100);
 
+type Job =
+  | { k: "fight"; mission: string; a: AllyPolicy }
+  | { k: "base"; p: number; cycle: number }
+  | { k: "swap"; mission: string; a: AllyPolicy; p: number; cycle: number; seeds: number[]; echo: (Echo | null)[] }
+  | { k: "run"; p: number };
+
+function fight(mid: string, p: AllyPolicy) {
+  const m = MISSIONS[mid]!;
+  const r = { per: [] as number[], esc: 0, lost: 0, loot: 0, left: 0, quiet: 0, enemyTurns: 0, firstQuiet: 0, firstTurns: 0 };
+  for (let s = 0; s < N; s++) {
+    const b = createBattle(m, allies(m.allyStart.length), pilots, 100 + s, "normal");
+    let g = 0;
+    while (b.phase !== "ended" && g++ < 60) {
+      runAllyTurn(b, p);
+      if (g === 1 && (b.phase as string) !== "ended") {
+        r.firstTurns++;
+        if ((b.stats.quietTurns ?? 0) > 0) r.firstQuiet++;
+      }
+    }
+    r.quiet += b.stats.quietTurns ?? 0;
+    r.enemyTurns += b.stats.enemyTurns ?? 0;
+    const e = b.result === "escaped" ? 1 : 0;
+    const l = b.units.filter((u) => u.side === "ally" && (u.state === "down" || u.state === "stone")).length;
+    const o = b.units.filter((u) => u.side === "ally" && u.state === "out").reduce((a, u) => a + u.cargo.length, 0);
+    const pu = pursuers(b);
+    r.esc += e;
+    r.lost += l;
+    r.loot += o;
+    r.left += pu.beasts + pu.raiders;
+    r.per.push(o - 2 * l - 4 * (1 - e) - 0.5 * (pu.beasts + pu.raiders));
+  }
+  return r;
+}
+
+function reachedBy(pi: number, cycle: number) {
+  const p = CAMPAIGN_POLICIES[pi]!;
+  const reached: Record<string, number[]> = {};
+  const echoes: (Echo | null)[] = [];
+  for (let s = 0; s < S; s++) {
+    let echo: Echo | null = null;
+    if (cycle === 2) {
+      const c1 = newCampaign(7000 + s, "normal", 1);
+      autoplay(c1, p, s);
+      echo = echoOf(c1);
+    }
+    echoes.push(echo);
+    autoplay(newCampaign(7000 + s, "normal", cycle, echo), p, s, 4000, (cc) => {
+      if (cc.stage.t !== "battle") return;
+      const list = (reached[cc.stage.mission] ??= []);
+      if (list[list.length - 1] !== s) list.push(s);
+    });
+  }
+  return { reached, echo: echoes };
+}
+
+function swapped(j: Extract<Job, { k: "swap" }>) {
+  const r = { per: [] as number[], win: 0, people: 0 };
+  for (const s of j.seeds) {
+    const e = autoplay(
+      newCampaign(7000 + s, "normal", j.cycle, j.echo[s]!),
+      { ...CAMPAIGN_POLICIES[j.p]!, battleBy: { [j.mission]: j.a } },
+      s,
+    );
+    const w = e.end === "demoEnd" && !e.flags.pass_failed ? 1 : 0;
+    r.win += w;
+    r.people += e.people;
+    r.per.push(w + e.people / 1000);
+  }
+  return r;
+}
+
+function whole(pi: number) {
+  const r = { ends: 0, shellless: 0, days: 0, people: 0, lost: 0, why: {} as Record<string, number> };
+  for (let s = 0; s < C; s++) {
+    const e = autoplay(newCampaign(5000 + s, "normal", 1), CAMPAIGN_POLICIES[pi]!, s);
+    if (e.end === "demoEnd" && !e.flags.pass_failed) r.ends++;
+    else {
+      const k = e.end === "demoEnd" ? "峠で殻を全て失った" : `${(e.reason ?? e.end).slice(0, 14)}（${e.path[e.path.length - 1]}）`;
+      if (e.end === "demoEnd") r.shellless++;
+      r.why[k] = (r.why[k] ?? 0) + 1;
+    }
+    r.days += e.days;
+    r.people += e.people;
+    r.lost += e.lostPilots.length;
+  }
+  return r;
+}
+
+const work = (j: Job): unknown =>
+  j.k === "fight" ? fight(j.mission, j.a) : j.k === "base" ? reachedBy(j.p, j.cycle) : j.k === "swap" ? swapped(j) : whole(j.p);
+
+const fields = Object.values(MISSIONS);
+const firstJobs: Job[] = [
+  ...CAMPAIGN_POLICIES.map((_, p) => ({ k: "run" as const, p })),
+  ...CAMPAIGN_POLICIES.flatMap((_, p) => [1, 2].map((cycle) => ({ k: "base" as const, p, cycle }))),
+  ...fields.flatMap((m) => ALLY_POLICIES.map((a) => ({ k: "fight" as const, mission: m.id, a }))),
+];
+const done = await pool(import.meta.url, firstJobs, work);
+const got = <T>(f: (j: Job) => boolean) => done.filter((_, i) => f(firstJobs[i]!)) as T[];
+
 const lines: string[] = [];
 lines.push(`# 単一の必勝戦法がないことの集計`, "");
 lines.push(
@@ -81,25 +182,7 @@ for (const m of Object.values(MISSIONS)) {
   const runs: number[][] = [];
   const cells: string[] = [];
   for (const p of ALLY_POLICIES) {
-    let esc = 0,
-      lost = 0,
-      loot = 0,
-      left = 0;
-    const per: number[] = [];
-    for (let s = 0; s < N; s++) {
-      const b = createBattle(m, allies(m.allyStart.length), pilots, 100 + s, "normal");
-      let g = 0;
-      while (b.phase !== "ended" && g++ < 60) runAllyTurn(b, p);
-      const e = b.result === "escaped" ? 1 : 0;
-      const l = b.units.filter((u) => u.side === "ally" && (u.state === "down" || u.state === "stone")).length;
-      const o = b.units.filter((u) => u.side === "ally" && u.state === "out").reduce((a, u) => a + u.cargo.length, 0);
-      const pu = pursuers(b);
-      esc += e;
-      lost += l;
-      loot += o;
-      left += pu.beasts + pu.raiders;
-      per.push(o - 2 * l - 4 * (1 - e) - 0.5 * (pu.beasts + pu.raiders));
-    }
+    const { per, esc, lost, loot, left } = got<ReturnType<typeof fight>>((j) => j.k === "fight" && j.mission === m.id && j.a === p)[0]!;
     runs.push(per);
     const v = mean(per);
     cells.push(
@@ -138,19 +221,12 @@ lines.push(
       t = 0,
       f = 0,
       n = 0;
-    for (const m of Object.values(MISSIONS))
-      for (let s = 0; s < N; s++) {
-        const b = createBattle(m, allies(m.allyStart.length), pilots, 100 + s, "normal");
-        runAllyTurn(b, p);
-        if (b.phase !== "ended") {
-          n++;
-          if ((b.stats.quietTurns ?? 0) > 0) f++;
-        }
-        let g = 0;
-        while (b.phase !== "ended" && g++ < 60) runAllyTurn(b, p);
-        q += b.stats.quietTurns ?? 0;
-        t += b.stats.enemyTurns ?? 0;
-      }
+    for (const r of got<ReturnType<typeof fight>>((j) => j.k === "fight" && j.a === p)) {
+      q += r.quiet;
+      t += r.enemyTurns;
+      f += r.firstQuiet;
+      n += r.firstTurns;
+    }
     all.push(`${Math.round((q / t) * 100)}%`);
     first.push(`${Math.round((f / n) * 100)}%`);
   }
@@ -169,34 +245,28 @@ lines.push(
   `|---|---|---|${ALLY_POLICIES.map(() => "---").join("|")}|---|`,
 );
 {
-  type Base = { p: (typeof CAMPAIGN_POLICIES)[number]; cycle: number; reached: Map<string, number[]>; echo: (Echo | null)[] };
-  const bases: Base[] = [];
-  for (const p of CAMPAIGN_POLICIES)
-    for (const cycle of [1, 2]) {
-      const base: Base = { p, cycle, reached: new Map(), echo: [] };
-      for (let s = 0; s < S; s++) {
-        let echo: Echo | null = null;
-        if (cycle === 2) {
-          const c1 = newCampaign(7000 + s, "normal", 1);
-          autoplay(c1, p, s);
-          echo = echoOf(c1);
-        }
-        base.echo.push(echo);
-        const c = newCampaign(7000 + s, "normal", cycle, echo);
-        autoplay(c, p, s, 4000, (cc) => {
-          if (cc.stage.t !== "battle") return;
-          const list = base.reached.get(cc.stage.mission) ?? [];
-          if (list[list.length - 1] !== s) list.push(s);
-          base.reached.set(cc.stage.mission, list);
-        });
-      }
-      bases.push(base);
-    }
+  const bases = CAMPAIGN_POLICIES.flatMap((p, pi) =>
+    [1, 2].map((cycle) => ({
+      p,
+      pi,
+      cycle,
+      ...got<ReturnType<typeof reachedBy>>((j) => j.k === "base" && j.p === pi && j.cycle === cycle)[0]!,
+    })),
+  );
+  const topOf = (id: string) => [...bases].sort((a, b) => (b.reached[id]?.length ?? 0) - (a.reached[id]?.length ?? 0))[0]!;
+  const swaps: Job[] = fields.flatMap((m) => {
+    const top = topOf(m.id);
+    const seeds = top.reached[m.id] ?? [];
+    return seeds.length < 10
+      ? []
+      : ALLY_POLICIES.map((a) => ({ k: "swap" as const, mission: m.id, a, p: top.pi, cycle: top.cycle, seeds, echo: top.echo }));
+  });
+  const swapDone = (await pool(import.meta.url, swaps, work)) as ReturnType<typeof swapped>[];
   const cbest: Record<string, number> = {};
   let cties = 0;
   for (const m of Object.values(MISSIONS)) {
-    const top = [...bases].sort((a, b) => (b.reached.get(m.id)?.length ?? 0) - (a.reached.get(m.id)?.length ?? 0))[0]!;
-    const seeds = top.reached.get(m.id) ?? [];
+    const top = topOf(m.id);
+    const seeds = top.reached[m.id] ?? [];
     if (seeds.length < 10) {
       lines.push(`| ${m.name} | — | ${seeds.length} | ${ALLY_POLICIES.map(() => "—").join(" | ")} | 着く通しが少なく測れない |`);
       continue;
@@ -204,17 +274,7 @@ lines.push(
     const runs: number[][] = [];
     const cells: string[] = [];
     for (const a of ALLY_POLICIES) {
-      let win = 0,
-        people = 0;
-      const per: number[] = [];
-      for (const s of seeds) {
-        const c = newCampaign(7000 + s, "normal", top.cycle, top.echo[s]!);
-        const r = autoplay(c, { ...top.p, battleBy: { [m.id]: a } }, s);
-        const w = r.end === "demoEnd" && !r.flags.pass_failed ? 1 : 0;
-        win += w;
-        people += r.people;
-        per.push(w + r.people / 1000);
-      }
+      const { per, win, people } = swapDone[swaps.findIndex((j) => j.k === "swap" && j.mission === m.id && j.a === a)]!;
       runs.push(per);
       cells.push(`${Math.round((win / seeds.length) * 100)}%（人${(people / seeds.length).toFixed(1)}）`);
     }
@@ -243,27 +303,8 @@ lines.push(
   `| 方針 | 勝ち | 勝ちの95%信頼区間 | 殻を失って越えた | 潮などで途中で終わった | 平均日数 | 守った人 | 失った乗り手 | 主な敗因 |`,
   `|---|---|---|---|---|---|---|---|---|`,
 );
-for (const p of CAMPAIGN_POLICIES) {
-  let ends = 0,
-    shellless = 0,
-    days = 0,
-    people = 0,
-    lost = 0;
-  const why: Record<string, number> = {};
-  for (let s = 0; s < C; s++) {
-    const r = autoplay(newCampaign(5000 + s, "normal", 1), p, s);
-    if (r.end === "demoEnd" && !r.flags.pass_failed) ends++;
-    else if (r.end === "demoEnd") {
-      shellless++;
-      why["峠で殻を全て失った"] = (why["峠で殻を全て失った"] ?? 0) + 1;
-    } else {
-      const k = `${(r.reason ?? r.end).slice(0, 14)}（${r.path[r.path.length - 1]}）`;
-      why[k] = (why[k] ?? 0) + 1;
-    }
-    days += r.days;
-    people += r.people;
-    lost += r.lostPilots.length;
-  }
+for (const [pi, p] of CAMPAIGN_POLICIES.entries()) {
+  const { ends, shellless, days, people, lost, why } = got<ReturnType<typeof whole>>((j) => j.k === "run" && j.p === pi)[0]!;
   const top =
     Object.entries(why)
       .sort((a, b) => b[1] - a[1])

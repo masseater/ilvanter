@@ -7,16 +7,16 @@
 | 方針 | 種 | 結末 | 日数 | 戦闘 | 経路 |
 |---|---|---|---|---|---|
 | 突撃 | 11 | 殻を連れて峠を越えた | 14 | 10 | start→quarry→elm→wreck→ambush→yard→night→ashinn→tower→bridge→saltpan→eve→pass→forest |
-| 突撃 | 23 | 殻を失って峠を越えた | 14 | 10 | start→quarry→elm→wreck→ambush→yard→night→ashinn→tower→bridge→saltpan→eve→pass→forest |
-| 解体 | 11 | 殻を失って峠を越えた | 15 | 9 | start→quarry→marsh→temple→shrine→yard→night→weir→tower→cliff→saltpan→eve→pass→forest |
+| 突撃 | 23 | 殻を連れて峠を越えた | 14 | 10 | start→quarry→elm→wreck→ambush→yard→night→ashinn→tower→bridge→saltpan→eve→pass→forest |
+| 解体 | 11 | 殻を失って峠を越えた | 14 | 10 | start→quarry→marsh→temple→shrine→yard→night→ashinn→tower→bridge→tunnel→eve→pass→forest |
 | 解体 | 23 | 殻を連れて峠を越えた | 14 | 10 | start→quarry→marsh→temple→shrine→yard→night→weir→procession→bridge→tunnel→eve→pass→forest |
 | 慎重 | 11 | 殻を連れて峠を越えた | 16 | 7 | start→spring→marsh→temple→shrine→lighthouse→night→weir→procession→cliff→tunnel→eve→pass→forest |
-| 慎重 | 23 | 殻を連れて峠を越えた | 16 | 7 | start→spring→marsh→temple→shrine→lighthouse→night→weir→procession→cliff→tunnel→eve→pass→forest |
+| 慎重 | 23 | 殻を失って峠を越えた | 16 | 7 | start→spring→marsh→temple→shrine→lighthouse→night→weir→procession→cliff→tunnel→eve→pass→forest |
 | 強欲 | 11 | 殻を連れて峠を越えた | 14 | 9 | start→quarry→elm→wreck→ambush→yard→night→ashinn→tower→bridge→saltpan→eve→pass→forest |
 | 強欲 | 23 | 殻を失って峠を越えた | 14 | 9 | start→quarry→elm→wreck→ambush→yard→night→ashinn→tower→bridge→saltpan→eve→pass→forest |
 | 読み | 11 | 殻を連れて峠を越えた | 15 | 9 | start→quarry→marsh→temple→shrine→yard→night→weir→tower→cliff→saltpan→eve→pass→forest |
 | 読み | 23 | 殻を連れて峠を越えた | 14 | 11 | start→quarry→marsh→temple→shrine→yard→night→weir→procession→bridge→tunnel→eve→pass→forest |
-| 避け | 11 | 殻を失って峠を越えた | 14 | 10 | start→quarry→marsh→temple→shrine→yard→night→ashinn→tower→bridge→tunnel→eve→pass→forest |
+| 避け | 11 | 殻を連れて峠を越えた | 14 | 10 | start→quarry→marsh→temple→shrine→yard→night→ashinn→tower→bridge→tunnel→eve→pass→forest |
 | 避け | 23 | 殻を連れて峠を越えた | 14 | 10 | start→quarry→marsh→temple→shrine→yard→night→weir→procession→bridge→tunnel→eve→pass→forest |
 | 角狙い | 11 | 殻を失って峠を越えた | 15 | 9 | start→quarry→marsh→temple→shrine→yard→night→weir→tower→cliff→saltpan→eve→pass→forest |
 | 角狙い | 23 | 殻を連れて峠を越えた | 14 | 11 | start→quarry→marsh→temple→shrine→yard→night→weir→procession→bridge→tunnel→eve→pass→forest |
@@ -28,11 +28,11 @@
 
 ## 描画の速さ
 
-沼の戦闘画面（敵と潮と拾い物が最も多い場面の1つ）でマウスを動かし続けた直近 240 フレーム。1440×900。平均 16.7ms（60.0fps）、95パーセンタイル 16.7ms。
+沼の戦闘画面（敵と潮と拾い物が最も多い場面の1つ）でマウスを動かし続けた直近 240 フレーム。1440×900。平均 16.7ms（60.0fps）、95パーセンタイル 16.8ms。
 
 これはヘッドレスの Chromium での値で、人の手で遊んだ実機の計測ではない。実機での計測は未計測。
 
-ここまで14回の通しと4回の読み込みを1つのページで続けた後の JS ヒープ使用量: 11.3MB。
+ここまで14回の通しと4回の読み込みを1つのページで続けた後の JS ヒープ使用量: 19.6MB。
 
 ## コンソール
 

@@ -1,6 +1,13 @@
 import { audio } from "../../audio/audio.ts";
 import {
+  BEAM_HOLD,
+  canCobble,
   canTravel,
+  cobble,
+  consumption,
+  muster,
+  shellsNeeded,
+  shellsPossible,
   echoOf,
   echoNotes,
   crewRepair,
@@ -20,7 +27,8 @@ import {
   type FrameBuild,
 } from "../../core/campaign.ts";
 import { backToHub, deploy, leaveResult, travel } from "../../core/flow.ts";
-import { readHead, readSave } from "../../core/save.ts";
+import { sceneFight } from "../../core/story.ts";
+import { readHead, readSave, sameRun, type SaveSlot } from "../../core/save.ts";
 import type { MissionDef } from "../../core/types.ts";
 import { tidePlanNote } from "../../core/battle.ts";
 import { mission } from "../../data/missions.ts";
@@ -60,8 +68,7 @@ function aheadMargin(c: Campaign, to: string): number | null {
 
 function routeTags(c: Campaign, id: string): string {
   const n = node(id);
-  const fight = n.kind === "battle" || ["quarry", "shrine", "oldroad"].includes(n.id);
-  const tags = [fight ? "戦いあり" : "戦いなし"];
+  const tags = [{ must: "戦いあり", may: "戦うか選べる", none: "戦いなし" }[sceneFight(n.scene)]];
   if (n.sortie) tags.push("寄り道あり");
   const ahead = aheadMargin(c, id);
   if (ahead !== null) tags.push(ahead < 0 ? "その先で潮に追いつかれる" : `その先、潮まで最大${fmtDays(ahead)}日`);
@@ -106,12 +113,16 @@ export function routeScreen(app: App): Screen {
   };
   const options = () => node(c.node).next.filter((n) => canTravel(c, n));
 
+  const short = shellsPossible(c) < shellsNeeded(c);
+  const shortNote = () =>
+    short ? [h("p", { class: "warn" }, `組める殻は${shellsPossible(c)}機。甲板へ戻れば、母脚の梁から殻を組める。`)] : [];
   const renderSide = () => {
     const id = sel ?? hoverNode;
     const opts = options();
     if (!id && app.narrow) {
       side.replaceChildren(
         h("p", { class: "muted" }, "黄の輪の場所を押すと、日数と潮の差が出る。上の白は潮、斜線は明日の潮。"),
+        ...shortNote(),
         h(
           "button",
           {
@@ -151,6 +162,7 @@ export function routeScreen(app: App): Screen {
             );
           }),
         ),
+        ...shortNote(),
         h(
           "button",
           {
@@ -168,7 +180,8 @@ export function routeScreen(app: App): Screen {
     const n = node(id);
     const reachable = opts.includes(id);
     const { days, margin } = arrivalMargin(c, id);
-    const m = n.kind === "battle" || ["quarry", "shrine", "oldroad"].includes(n.id) ? n.id : null;
+    const fight = sceneFight(n.scene);
+    const eats = days * consumption(c);
     side.replaceChildren(
       ...[
         h("p", { class: "kicker" }, KIND_MARK[n.kind]),
@@ -181,14 +194,19 @@ export function routeScreen(app: App): Screen {
               h("dt", null, "かかる日数"),
               h("dd", null, `${days}日${holdWeight(c) > holdCapacity(c) ? "（重すぎて1日余計）" : ""}`),
               h("dt", null, "糧"),
-              h("dd", null, `${c.res.provisions} → ${Math.max(0, c.res.provisions - days * Math.ceil(c.res.people / 10))}`),
+              h(
+                "dd",
+                null,
+                `${c.res.provisions} → ${Math.max(0, c.res.provisions - eats)}${eats > c.res.provisions ? `（${eats}要る。足りず、人が降りる）` : ""}`,
+              ),
               h("dt", null, "着いた時の潮"),
               h("dd", { class: margin <= 1 ? "bad" : "" }, margin < 0 ? "追いつかれる" : `あと${fmtDays(margin)}日`),
               h("dt", null, "その先"),
               h("dd", null, routeTags(c, id)),
             )
           : h("p", { class: "muted" }, id === c.node ? "今いる場所" : c.visited.includes(id) ? "通ってきた場所" : "ここからは行けない"),
-        m && reachable ? h("p", { class: "note" }, "戦いがある。") : null,
+        fight !== "none" && reachable ? h("p", { class: "note" }, fight === "must" ? "戦いがある。" : "戦うか、避けるかを選べる。") : null,
+        ...(fight !== "none" && reachable ? shortNote() : []),
         reachable
           ? h(
               "button",
@@ -486,7 +504,26 @@ function drawMissionPreview(cv: HTMLCanvasElement, m: MissionDef, maxW = 420, sh
   }
   g.strokeStyle = P.red;
   g.setLineDash([3, 3]);
-  g.strokeRect(1, 1, ts - 2, hh * ts - 2);
+  const exit = m.extract === "west" ? Array.from({ length: hh }, (_, y) => ({ x: 0, y })) : m.extract;
+  const isExit = (x: number, y: number) => exit.some((e) => e.x === x && e.y === y);
+  for (const e of exit) {
+    const [l, u] = [e.x * ts + 1, e.y * ts + 1];
+    const [rt, d] = [(e.x + 1) * ts - 1, (e.y + 1) * ts - 1];
+    g.fillStyle = "rgba(168,50,40,0.1)";
+    g.fillRect(e.x * ts, e.y * ts, ts, ts);
+    g.beginPath();
+    for (const [dx, dy, x1, y1, x2, y2] of [
+      [-1, 0, l, u, l, d],
+      [1, 0, rt, u, rt, d],
+      [0, -1, l, u, rt, u],
+      [0, 1, l, d, rt, d],
+    ] as const)
+      if (!isExit(e.x + dx, e.y + dy)) {
+        g.moveTo(x1, y1);
+        g.lineTo(x2, y2);
+      }
+    g.stroke();
+  }
   g.setLineDash([]);
   for (const a of m.allyStart) {
     g.fillStyle = P.ink;
@@ -529,6 +566,7 @@ export function deployScreen(app: App): Screen {
   const mid = c.stage.mission;
   const m = mission(mid);
   const limit = m.allyStart.length;
+  const ready = muster(c);
   const avail = deployable(c);
   const chosen = new Set(avail.slice(0, limit).map((d) => d.frame.id));
   let list: HTMLElement;
@@ -652,6 +690,30 @@ export function deployScreen(app: App): Screen {
           "section",
           { class: "deploy-pick" },
           h("h2", null, `出す殻　${limit}機まで`),
+          ready
+            ? null
+            : h(
+                "div",
+                { class: "beam-box" },
+                h("p", { class: "warn" }, "出せる殻が一機も無い。"),
+                h("p", null, `ジンが母脚の梁を外し、間に合わせの殻を組む。母脚に積める量が${BEAM_HOLD}減る。`),
+                h(
+                  "button",
+                  {
+                    class: "btn primary",
+                    disabled: !canCobble(c),
+                    onclick: () => {
+                      cobble(c);
+                      audio.play("mend");
+                      app.forceSync();
+                    },
+                  },
+                  "母脚の梁で殻を組む",
+                ),
+              ),
+          c.flags.pushed
+            ? h("p", { class: "warn" }, `動ける乗り手がいない。${c.pilots[String(c.flags.pushed)]!.name}が怪我をおして乗る。`)
+            : null,
           list,
           h("div", { class: "deploy-go" }, go),
           h("p", { class: "muted" }, `出さなかった殻は母脚で待つ。戦いで壊れた部位は、甲板員が1日に${crewRepair(c)}ずつ直す。`),
@@ -659,10 +721,6 @@ export function deployScreen(app: App): Screen {
         h("button", { class: "corner-menu", onclick: () => app.openMenu() }, "記録・設定"),
       );
       render();
-      if (!avail.length) {
-        deploy(c, []);
-        app.sync();
-      }
     },
     frame(now) {
       const g = app.ctx2d();
@@ -746,6 +804,13 @@ export function resultScreen(app: App): Screen {
                   { class: "plain lost" },
                   r.pursuit.map((x) => h("li", null, x)),
                 ),
+              )
+            : null,
+          shellsPossible(c) < shellsNeeded(c)
+            ? h(
+                "p",
+                { class: "warn" },
+                `組める殻が${shellsPossible(c) ? `あと${shellsPossible(c)}機しか` : "一機も"}無い。甲板の「格納」で、母脚の梁から殻を組める。`,
               )
             : null,
           h("h3", null, "乗り手"),
@@ -899,9 +964,13 @@ export function gameOverScreen(app: App): Screen {
   const auto = readHead(app.kv, "auto");
   const sortie = readSave(app.kv, "sortie");
   const retry =
-    sortie && sortie.campaign.seed === c.seed && sortie.campaign.cycle === c.cycle && sortie.campaign.stage.t === "deploy"
+    sortie && sameRun(sortie.campaign, c) && sortie.campaign.stage.t === "deploy"
       ? { day: sortie.campaign.day, name: mission(sortie.campaign.stage.mission).name }
       : null;
+  const camps = (["camp", "camp0"] as SaveSlot[]).flatMap((slot) => {
+    const r = readSave(app.kv, slot);
+    return r && sameRun(r.campaign, c) ? [{ slot, day: r.campaign.day, name: node(r.campaign.node).label }] : [];
+  });
   return {
     mood: "over",
     mount(_app, el) {
@@ -931,6 +1000,9 @@ export function gameOverScreen(app: App): Screen {
                   `最後の自動記録から（${auto.day}日目　${auto.stage}）`,
                 )
               : null,
+            camps.map((k) =>
+              h("button", { class: "btn", onclick: () => app.load(k.slot) }, `「${k.name}」に着いた日の甲板から（${k.day}日目）`),
+            ),
             h("button", { class: "btn", onclick: () => app.newGame(c.cycle) }, "最初から"),
           ),
         ),

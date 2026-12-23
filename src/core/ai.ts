@@ -6,6 +6,10 @@ import {
   intentOf,
   threatReach,
   stride,
+  provoked,
+  PROVOKED_EVERY,
+  RING_EVERY,
+  CHIEF_ROAM,
   silent,
   apply,
   chooseAim,
@@ -469,6 +473,8 @@ function hornCommand(b: Battle, u: Unit, forecasts: number[][]): Command | null 
     const shot = bestAttack(b, u, () => ["back"], allyAttackValue(b, "horn"), boss);
     if (shot) return shot.cmd;
   }
+  const knock = bestBreak(b, u);
+  if (knock && b.turn - b.tide.lastCall >= PROVOKED_EVERY && b.gateHit !== b.turn && boss.raised !== b.turn) return knock;
   if (u.moved) return null;
   const inRange = (x: number, y: number) => {
     const d = cheb(x, y, boss.x, boss.y);
@@ -539,7 +545,7 @@ function bossAbilities(b: Battle, u: Unit): boolean {
   if (!allies.length || u.frenzy) return false;
   if (b.ringLimit !== undefined && (u.rings ?? 0) >= b.ringLimit) return false;
   let rang = false;
-  if (intact(u, "back") && part(u.parts.back!.def).tideCall && b.turn - b.tide.lastCall >= 3) {
+  if (intact(u, "back") && part(u.parts.back!.def).tideCall && b.turn - b.tide.lastCall >= (provoked(b, u) ? PROVOKED_EVERY : RING_EVERY)) {
     const rows = [...new Set(allies.flatMap((a) => [a.y - 1, a.y, a.y + 1]))].filter((r) => r >= 0 && r < b.h);
     rows.sort((r1, r2) => Math.min(...allies.map((a) => Math.abs(a.y - r1))) - Math.min(...allies.map((a) => Math.abs(a.y - r2))));
     const chosen = rows.slice(0, 4).sort((a, z) => a - z);
@@ -627,8 +633,23 @@ function flee(b: Battle, u: Unit, forecasts: number[][]): Command | null {
   );
 }
 
+function crawl(b: Battle, u: Unit) {
+  const t = aimOf(b, u);
+  if (!t) return;
+  const step = stepToward(
+    b,
+    u,
+    (x, y) => cheb(x, y, t.x, t.y),
+    () => 0,
+  );
+  if (step) apply(b, step);
+}
+
 export function planEnemy(b: Battle, u: Unit) {
-  if (u.ai === "boss" && bossAbilities(b, u) && (b.gate ?? []).length) return;
+  if (u.ai === "boss" && bossAbilities(b, u) && (b.gate ?? []).length) {
+    if (provoked(b, u)) crawl(b, u);
+    return;
+  }
   if (silent(b, u) && weapons(u).length) {
     if (u.ai !== "guard") return;
     const f = tideForecast(b, 2);
@@ -669,11 +690,27 @@ export function planEnemy(b: Battle, u: Unit) {
   }
 }
 
+function shotWithin(b: Battle, u: Unit): boolean {
+  const target = aimOf(b, u);
+  if (!target) return false;
+  const shot = () => !!bestAttack(b, u, enemyPref(b), enemyAttackValue, target);
+  if (shot()) return true;
+  if (u.ap < 2) return false;
+  const front = tideForecast(b, 1);
+  for (const k of reachable(b, u).keys()) {
+    const x = k % b.w;
+    const y = Math.floor(k / b.w);
+    if (x < front[y]! && withPos(u, x, y, shot)) return true;
+  }
+  return false;
+}
+
 function chooseEnemyCommand(b: Battle, u: Unit): Command | null {
   const allies = active(b, "ally");
   const forecasts = [1, 2, 3].map((k) => tideForecast(b, k));
   const immune = u.ai === "keeper" || u.ai === "boss";
-  const fleeing = u.routed || ((u.ai === "raider" || u.ai === "porter") && load(u) >= (u.ai === "porter" ? 1 : 3));
+  const shoots = u.ai === "raider" && !u.routed && shotWithin(b, u);
+  const fleeing = u.routed || (u.ai === "porter" && load(u) >= 1) || (u.ai === "raider" && load(u) >= 3 && !shoots);
   if (fleeing) return flee(b, u, forecasts);
   if (u.ai === "porter") {
     const pk = b.pickups.find((p) => p.id === u.loot) ?? b.pickups.find((p) => p.id === chooseLoot(b, u));
@@ -700,7 +737,7 @@ function chooseEnemyCommand(b: Battle, u: Unit): Command | null {
       (x, y) => (x >= forecasts[0]![y]! ? 500 : x >= forecasts[1]![y]! ? 40 : 0),
     );
   }
-  if (u.ai === "raider" && u.ap >= 1) {
+  if (u.ai === "raider" && u.ap >= 1 && !shoots) {
     const pk = b.pickups.find(
       (p) => adjacentOrSame(u.x, u.y, p.x, p.y) && p.items.some((c) => c.kind === "part" || c.kind === "relic" || c.kind === "supply"),
     );
@@ -727,6 +764,7 @@ function chooseEnemyCommand(b: Battle, u: Unit): Command | null {
     const x = k % b.w;
     const y = Math.floor(k / b.w);
     let s = 0;
+    if (u.home && cheb(x, y, u.home.x, u.home.y) > CHIEF_ROAM && u.x < forecasts[1]![u.y]!) continue;
     if (!immune) {
       if (x >= forecasts[0]![y]!) s -= 500;
       else if (x >= forecasts[1]![y]!) s -= 60;

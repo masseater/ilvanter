@@ -200,7 +200,7 @@ export const ROUTE: RouteNode[] = [
     y: 0.75,
     kind: "hazard",
     label: "崖の旧道",
-    hint: "戦いは無いが、2日かかる。",
+    hint: "崖に沿う遠回り。足場が悪い。",
     next: ["saltpan", "tunnel"],
     scene: "cliff",
     days: 2,

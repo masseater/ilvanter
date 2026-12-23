@@ -1,6 +1,11 @@
 import { audio } from "../../audio/audio.ts";
 import {
+  BEAM_HOLD,
   FORGE_COST,
+  canCobble,
+  cobble,
+  deployable,
+  shellsPossible,
   assignPilot,
   buildFrame,
   consumption,
@@ -210,6 +215,19 @@ export function hubScreen(app: App): Screen {
     return h(
       "div",
       { class: "hangar" },
+      canCobble(c)
+        ? h(
+            "div",
+            { class: "beam-box" },
+            h("p", { class: "warn" }, `組める殻が${shellsPossible(c) ? `${shellsPossible(c)}機しか` : "一機も"}無い。`),
+            h(
+              "p",
+              null,
+              `母脚の梁を外せば、間に合わせの殻を組める。母脚に積める量が${BEAM_HOLD}減り、今夜は甲板員が部位を直せない。梁の部位は倒れれば戻らず、解いても資材にならない。`,
+            ),
+            h("button", { class: "btn primary", onclick: () => act(() => cobble(c), "mend") }, "母脚の梁で殻を組む"),
+          )
+        : null,
       h("div", { class: "frames" }, c.frames.map(frameCard)),
       h(
         "section",
@@ -254,7 +272,9 @@ export function hubScreen(app: App): Screen {
                           `直す −${cost}`,
                         )
                       : null,
-                    h("button", { class: "mini", onclick: () => act(() => dismantle(c, p.uid)) }, `解く ＋${scrapValue(c, p.uid)}`),
+                    scrapValue(c, p.uid)
+                      ? h("button", { class: "mini", onclick: () => act(() => dismantle(c, p.uid)) }, `解く ＋${scrapValue(c, p.uid)}`)
+                      : h("button", { class: "mini", onclick: () => act(() => jettison(c, { uid: p.uid })) }, "捨てる"),
                   ),
                 );
               }),
@@ -563,12 +583,18 @@ export function hubScreen(app: App): Screen {
           (() => {
             const so = sortieOf(c);
             if (!so) return null;
+            const ready = deployable(c).length > 0;
             return h(
               "button",
               {
-                class: "btn sortie",
+                class: `btn sortie ${ready ? "" : "off"}`,
                 title: `${so.hint}　半日かかり、そのあいだに潮が近づく。`,
                 onclick: () => {
+                  if (!deployable(c).length) {
+                    audio.play("deny");
+                    app.toast("今日出せる殻が無い。胴の壊れた殻と負傷した乗り手は出られない。", "warn");
+                    return;
+                  }
                   audio.play("call");
                   sortie(c);
                   app.sync();

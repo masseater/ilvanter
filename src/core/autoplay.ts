@@ -4,6 +4,9 @@ import { runAllyTurn, type AllyPolicy } from "./ai.ts";
 import {
   assignPilot,
   buildFrame,
+  canCobble,
+  cobble,
+  muster,
   dismantle,
   forgeCore,
   canTravel,
@@ -193,7 +196,7 @@ export function chooseIndex(
 export function hubChoice(c: Campaign, p: CampaignPolicy): "rest" | "gather" | "sortie" | "route" {
   if (p.restAtSpring && c.pilots.sendo && Object.values(c.pilots).some((x) => x.alive && x.injury > 1) && c.day < 4) return "rest";
   if (c.res.provisions < consumption(c) * 3 && gatherYield(c) > consumption(c) && daysUntilCaught(c) - 0.5 >= p.forage) return "gather";
-  if (sortieOf(c) && Number(c.flags.sorties ?? 0) < p.sorties && daysUntilCaught(c) >= 3) return "sortie";
+  if (sortieOf(c) && deployable(c).length && Number(c.flags.sorties ?? 0) < p.sorties && daysUntilCaught(c) >= 3) return "sortie";
   return "route";
 }
 
@@ -247,6 +250,7 @@ export function autoHub(c: Campaign, p: CampaignPolicy) {
       if (cand) mount(c, f.id, s, cand.uid);
     }
   }
+  while (canCobble(c)) if (!cobble(c)) break;
   const free = Object.values(c.pilots).filter((x) => x.alive && !c.frames.some((f) => f.pilot === x.id));
   for (const f of c.frames) {
     if (f.pilot && c.pilots[f.pilot]?.alive) continue;
@@ -263,7 +267,7 @@ export function autoHub(c: Campaign, p: CampaignPolicy) {
       }
     }
   }
-  if (p.lighten) {
+  if (p.lighten || daysUntilCaught(c) < 3) {
     let guard = 0;
     while (holdWeight(c) > holdCapacity(c) && guard++ < 20) {
       const worst = spareParts(c).sort((a, b) => part(a.def).value / part(a.def).weight - part(b.def).value / part(b.def).weight)[0];
@@ -353,6 +357,7 @@ export function autoplay(c: Campaign, p: CampaignPolicy, seed: number, maxSteps 
       }
       case "deploy": {
         autoHub(c, p);
+        if (!muster(c)) cobble(c);
         deploy(
           c,
           deployable(c).map((d) => d.frame.id),

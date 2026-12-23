@@ -1,7 +1,7 @@
 import { audio, type Mood } from "../audio/audio.ts";
 import { newCampaign, type Campaign } from "../core/campaign.ts";
 import { autosaveSlots } from "../core/flow.ts";
-import { readMeta, readSave, writeMeta, writeSave, type KV, type Meta, type SaveSlot } from "../core/save.ts";
+import { keepCamp, readMeta, readSave, writeMeta, writeSave, type KV, type Meta, type SaveSlot } from "../core/save.ts";
 import { paperDataUrl } from "../render/paper.ts";
 import { h } from "./dom.ts";
 import { actionFor, keyLabel, loadSettings, saveSettings, type Action, type Settings } from "./settings.ts";
@@ -200,6 +200,7 @@ export class App {
   autosave() {
     if (!this.c) return;
     for (const slot of autosaveSlots(this.c)) this.save(slot);
+    keepCamp(this.kv, this.c);
   }
 
   toTitle() {

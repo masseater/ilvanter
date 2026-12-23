@@ -24,6 +24,7 @@ node tools/dominance.ts   # 必勝戦法がないことの集計 → docs/eviden
 node tools/playtime.ts    # 遊ぶ時間の見積もり → docs/evidence/playtime.md
 node tools/difficulty.ts  # 難しさごとの通し → docs/evidence/difficulty.md
 node tools/pass-report.ts # 峠の越え方 → docs/evidence/pass.md
+node tools/shellless.ts 200 docs/evidence/shellless.md # 殻が尽きた渡りの立て直し
 node tools/lines.ts       # 台詞の食い違いと数字の機械検査 → docs/evidence/lines.md
 pnpm build && pnpm exec vp preview --port 4173 &
 node e2e/full.ts          # ブラウザでの通しと計測 → docs/evidence/browser.md
@@ -32,6 +33,7 @@ node e2e/mobile-play.ts http://localhost:4173/ 0 2 out/play   # 表題から終�
 node e2e/cycle2.ts        # 終幕から二周目へ続けて確かめる → docs/evidence/cycle2.md
 node e2e/fixes.ts         # 6回目の評価の指摘を画面で確かめる → docs/evidence/fixes.md
 node e2e/fixes7.ts        # 7回目の評価の指摘を画面で確かめる → docs/evidence/fixes7.md
+node e2e/fixes8.ts        # 8回目の評価の指摘を画面で確かめる → docs/evidence/fixes8.md
 ```
 
 main への push で GitHub Pages に公開される（`.github/workflows/publish.yml`）。

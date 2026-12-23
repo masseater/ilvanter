@@ -56,7 +56,7 @@ export function sceneScreen(app: App): Screen {
               onpointerenter: () => setFocus(i),
             },
             h("span", { class: "idx" }, String(i + 1)),
-            h("span", { class: "lbl" }, o.label, o.enabled ? null : h("small", null, "（今はできない）")),
+            h("span", { class: "lbl" }, o.label, o.enabled ? null : h("small", { class: "why" }, `選べない　${o.why}`)),
             o.fx.length ? h("span", { class: "fx" }, o.fx.join("　")) : null,
           ),
         ),

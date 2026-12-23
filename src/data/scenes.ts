@@ -116,7 +116,7 @@ const list: Scene[] = [
           {
             label: "{do:days}日休む（負傷が癒え、湧き水で糧が増える）",
             then: [
-              { do: { days: 1, give: { provisions: 4 }, set: { rested_spring: true } } },
+              { do: { days: 1, give: { provisions: 9 }, set: { rested_spring: true } } },
               { s: "sayo", t: "ありがとう。皆、久しぶりに笑ってた。" },
             ],
           },
@@ -758,6 +758,10 @@ const list: Scene[] = [
         t: "あの角だ。あれが鳴ると、潮が寄ってくる。折れば止まるはずだ。……ふだんは胴の陰に畳んでいる。鳴らした次の番だけ持ち上がる。",
       },
       { s: "jin", t: "西の口も見ろ。塩が門になって塞いでいる。角が鳴るたびに立ち直るなら、角を折るか、門を砕いて駆け抜けるかだ。" },
+      {
+        s: "jin",
+        t: "門を砕けば、あいつは怒って角を鳴らす。角を残したまま抜ければ、招かれた潮が母脚の最後尾に届く。……{term:hornToll}人は持っていかれる。",
+      },
       { s: "haru", t: "人なら、門の隙間を抜けられる。……殻は無理ね。" },
       {
         if: { flag: "echo_horn" },
@@ -822,7 +826,13 @@ const list: Scene[] = [
               {
                 if: { flag: "horn_broken" },
                 then: [{ s: N, t: "角を折られた白蛇が、背後で低く鳴いた。潮はもう、その声に寄ってこない。" }],
-                else: [{ s: N, t: "背後で、角の音が遠ざかっていく。" }],
+                else: [
+                  { s: N, t: "背後で、角の音が遠ざかっていく。" },
+                  {
+                    if: { flag: "horn_toll" },
+                    then: [{ s: "sayo", t: "最後尾の{term:hornToll}人が……幕ごと、白く固まってた。角の音が届いたのよ。" }],
+                  },
+                ],
               },
               { s: "eda", t: "また会う。殻を捨てる気になったら。" },
               { do: { journal: "白蛇を振り切って峠を越えた。" } },
@@ -937,6 +947,7 @@ const list: Scene[] = [
           {
             label: "糧を分けて峠の道を聞く（峠の潮守が{#term:scoutKeepers}体減る）",
             if: { all: [{ provisions: 8 }, { not: { flag: "pass_scouted" } }] },
+            why: "峠の道はもう知っている",
             then: [
               {
                 do: { give: { provisions: -8 }, set: { pass_scouted: true }, journal: "塩田の村で糧を分け、峠の番人の立つ場所を聞いた。" },
@@ -1014,9 +1025,13 @@ const list: Scene[] = [
           {
             label: "夜のうちに斥候を出す（峠の潮守が{#term:scoutKeepers}体減る）",
             if: { not: { flag: "pass_scouted" } },
+            why: "峠の道はもう知っている",
             then: [
               { do: { set: { pass_scouted: true }, tide: 0.3, journal: "峠の前夜、斥候を出して番人の位置を確かめた。" } },
-              { s: "haru", t: "戻った。西の口の岩陰に潮守が立ってる。……脇なら抜けられる。" },
+              {
+                s: "haru",
+                t: "戻った。潮守は東の尾根から降りてくる。日が経てば、西の口にも集まる。……道は覚えた。{term:scoutKeepers}体は、顔を合わせずに済む。",
+              },
             ],
           },
           {

@@ -2,7 +2,7 @@ import type { Campaign, Echo } from "./campaign.ts";
 import { hashString } from "./rng.ts";
 import { node } from "../data/route.ts";
 
-export type SaveSlot = "auto" | "sortie" | "1" | "2" | "3";
+export type SaveSlot = "auto" | "sortie" | "camp" | "camp0" | "1" | "2" | "3";
 export const SAVE_SLOTS: SaveSlot[] = ["auto", "1", "2", "3"];
 
 export type KV = { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void };
@@ -66,6 +66,18 @@ export function readSave(kv: KV, slot: SaveSlot): { head: SaveHead; campaign: Ca
   } catch {
     return null;
   }
+}
+
+export const sameRun = (a: Campaign, b: Campaign) => a.seed === b.seed && a.cycle === b.cycle && a.difficulty === b.difficulty;
+
+export function keepCamp(kv: KV, c: Campaign) {
+  if (c.stage.t !== "hub") return;
+  const last = readSave(kv, "camp")?.campaign;
+  if (last && sameRun(last, c)) {
+    if (last.node === c.node) return;
+    kv.setItem(key("camp0"), kv.getItem(key("camp"))!);
+  } else kv.removeItem(key("camp0"));
+  writeSave(kv, "camp", c);
 }
 
 export function readHead(kv: KV, slot: SaveSlot): SaveHead | "broken" | null {

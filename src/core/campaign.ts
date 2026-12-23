@@ -85,6 +85,8 @@ export function rescue(c: Campaign, name: string) {
 }
 
 export const HOLD_BASE = 30;
+export const HOLD_FLOOR = 10;
+export const BEAM_HOLD = 3;
 export const CREW_REPAIR = 3;
 export const crewRepair = (c: Campaign) => CREW_REPAIR + Number(c.flags.crew ?? 0);
 
@@ -198,7 +200,16 @@ export function frameStats(c: Campaign, f: FrameBuild) {
 
 export const RELIC_WEIGHT: Record<string, number> = { heart: 6, sleepers: 6, seeds: 4 };
 export const RELIC_HOLD: Record<string, number> = { heart: 14, joint: 8 };
-export const TERMS = { marshHaste: 1, weirDelay: 2, tunnelHaste: 1, scoutKeepers: 1, chartKeepers: 1, edaRings: 1, cliffShort: 1 };
+export const TERMS = {
+  marshHaste: 1,
+  weirDelay: 2,
+  tunnelHaste: 1,
+  scoutKeepers: 1,
+  chartKeepers: 1,
+  edaRings: 1,
+  cliffShort: 1,
+  hornToll: 5,
+};
 
 export function holdWeight(c: Campaign): number {
   const spare = spareParts(c).reduce((a, p) => a + part(p.def).weight, 0);
@@ -206,7 +217,8 @@ export function holdWeight(c: Campaign): number {
 }
 
 export function holdCapacity(c: Campaign): number {
-  return HOLD_BASE + c.relics.reduce((a, r) => a + (RELIC_HOLD[r] ?? 0), 0);
+  const hull = Math.max(HOLD_FLOOR, HOLD_BASE - Number(c.flags.cobbled ?? 0) * BEAM_HOLD);
+  return hull + c.relics.reduce((a, r) => a + (RELIC_HOLD[r] ?? 0), 0);
 }
 
 export function shellWeight(c: Campaign): number {
@@ -396,6 +408,7 @@ export function startBattle(c: Campaign, missionId: string, chosen: string[]): B
 const XP_RANK = [0, 4, 9, 15];
 
 export function finishBattle(c: Campaign, b: Battle): MissionReport {
+  delete c.flags.pushed;
   const brought: string[] = [];
   const lost: string[] = [];
   const pilotsLost: string[] = [];
@@ -463,7 +476,7 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
         }
       }
     } else if (f) {
-      lost.push(`${f.name}（倒れた）`);
+      lost.push(`${f.name}（${u.state === "stone" ? "潮に呑まれた" : u.state === "down" ? "倒れた" : "戦場に残した"}）`);
     }
   }
   const recovered: string[] = [];
@@ -534,6 +547,12 @@ export function finishBattle(c: Campaign, b: Battle): MissionReport {
   if (pu.boss) {
     c.tide += PURSUIT_BOSS;
     pursuit.push(`角の折れていない白蛇が背後で鳴いた。潮が${PURSUIT_BOSS.toFixed(1)}日ぶん近づいた`);
+    if (b.units.some((u) => u.side === "ally" && !u.foot && u.state === "out")) {
+      const toll = Math.min(c.res.people, TERMS.hornToll);
+      c.res.people -= toll;
+      c.flags.horn_toll = true;
+      pursuit.push(`角に招かれた潮が母脚の最後尾に届き、${toll}人が呑まれた`);
+    }
   }
   if (pu.raiders) {
     const food = Math.min(c.res.provisions, pu.raiders * PURSUIT_FOOD);
@@ -608,10 +627,14 @@ export function mount(c: Campaign, frameId: string, slot: Slot, uid: string | nu
 export const FRAME_NAMES = ["クグイ", "ヒバリ", "シギ", "ツバメ", "カケス"];
 
 function buildFrameFrom(c: Campaign, defs: string[]): FrameBuild {
-  const slots: Partial<Record<Slot, string>> = {};
-  for (const d of defs) slots[part(d).slot] = addPart(c, d).uid;
+  const f = emptyFrame(c);
+  for (const d of defs) f.slots[part(d).slot] = addPart(c, d).uid;
+  return f;
+}
+
+function emptyFrame(c: Campaign): FrameBuild {
   const name = FRAME_NAMES.find((n) => !c.frames.some((f) => f.name === n)) ?? `殻${c.frames.length + 1}`;
-  const f: FrameBuild = { id: `f${++c.uid}`, name, slots, pilot: null };
+  const f: FrameBuild = { id: `f${++c.uid}`, name, slots: {}, pilot: null };
   c.frames.push(f);
   return f;
 }
@@ -658,6 +681,7 @@ export function scrapValue(c: Campaign, uid: string): number {
   const p = partByUid(c, uid);
   if (!p) return 0;
   const d = part(p.def);
+  if (!d.value) return 0;
   return Math.max(1, Math.round((d.value * (1 + p.hp / d.armor)) / 2));
 }
 
@@ -676,6 +700,73 @@ export function forgeCore(c: Campaign): PartInst | null {
   if (c.res.scrap < FORGE_COST) return null;
   c.res.scrap -= FORGE_COST;
   return addPart(c, "core_old");
+}
+
+export function shellsPossible(c: Campaign): number {
+  const count = (s: Slot) => c.parts.filter((p) => part(p.def).slot === s).length;
+  return Math.min(count("core"), count("legs"));
+}
+
+export function shellsNeeded(c: Campaign): number {
+  return Math.min(2, Object.values(c.pilots).filter((p) => p.alive).length);
+}
+
+export function muster(c: Campaign): boolean {
+  if (deployable(c).length) return true;
+  const fit = Object.values(c.pilots)
+    .filter((p) => p.alive)
+    .sort((a, b) => a.injury - b.injury)[0];
+  if (!fit) return false;
+  let f = c.frames.find((x) => operable(c, x));
+  if (!f) {
+    const core = c.parts.filter((p) => part(p.def).slot === "core" && p.hp > 0).sort((a, b) => b.hp - a.hp)[0];
+    const legs = c.parts.filter((p) => part(p.def).slot === "legs").sort((a, b) => b.hp - a.hp)[0];
+    if (!core || !legs) return false;
+    f = c.frames.find((x) => x.slots.core === core.uid) ?? c.frames[0] ?? emptyFrame(c);
+    mount(c, f.id, "core", core.uid);
+    mount(c, f.id, "legs", legs.uid);
+  }
+  if (fit.injury > 0) {
+    fit.injury = 0;
+    c.flags.pushed = fit.id;
+    c.journal.push({ day: c.day, text: `動ける乗り手がいない。${fit.name}が怪我をおして${f.name}に乗った。` });
+  }
+  assignPilot(c, f.id, fit.id);
+  return true;
+}
+
+export function canCobble(c: Campaign): boolean {
+  return shellsPossible(c) < shellsNeeded(c) || (c.stage.t === "deploy" && !deployable(c).length);
+}
+
+export function cobble(c: Campaign): FrameBuild | null {
+  if (!canCobble(c)) return null;
+  const idle = c.frames.filter((x) => !operable(c, x));
+  const f = idle.sort((a, b) => Object.keys(b.slots).length - Object.keys(a.slots).length)[0] ?? emptyFrame(c);
+  const fill = (s: Slot, beam: string) => {
+    const cur = partByUid(c, f.slots[s]);
+    if (cur && (s !== "core" || cur.hp > 0)) return;
+    const spare = spareParts(c).find((p) => part(p.def).slot === s && p.hp > 0);
+    f.slots[s] = (spare ?? addPart(c, beam)).uid;
+  };
+  fill("core", "core_beam");
+  fill("legs", "legs_beam");
+  const armed = (["armR", "armL"] as Slot[]).some((s) => {
+    const p = partByUid(c, f.slots[s]);
+    return !!p && p.hp > 0 && !!part(p.def).weapon;
+  });
+  if (!armed) f.slots.armR = addPart(c, "arm_rivet").uid;
+  const pilot = f.pilot ? c.pilots[f.pilot] : undefined;
+  if (!pilot?.alive || pilot.injury > 0) {
+    const seated = new Set(c.frames.filter((x) => x !== f && operable(c, x)).map((x) => x.pilot));
+    const free = Object.values(c.pilots).filter((p) => p.alive && !seated.has(p.id));
+    const sub = free.find((p) => p.injury === 0) ?? free[0];
+    if (sub) assignPilot(c, f.id, sub.id);
+  }
+  c.flags.cobbled = Number(c.flags.cobbled ?? 0) + 1;
+  c.flags.no_repair_tonight = true;
+  c.journal.push({ day: c.day, text: `母脚の梁を外し、${f.name}を組んだ。母脚に積める量が減った。` });
+  return f;
 }
 
 export function assignPilot(c: Campaign, frameId: string, pilotId: string | null) {
