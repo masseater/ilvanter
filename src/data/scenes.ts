@@ -1119,7 +1119,7 @@ const list: Scene[] = [
         if: { flag: "pass_failed" },
         then: [
           { s: N, t: "七番渡りは、峠に降りた殻を失って、塩の森の縁に着いた。" },
-          { if: { not: { flag: "pass_reserve" } }, then: [{ s: N, t: "甲板の格納では、動かない架台だけが鳴っていた。" }] },
+          { if: { not: { shell: "any" } }, then: [{ s: N, t: "甲板の格納では、動かない架台だけが鳴っていた。" }] },
         ],
         else: [{ s: N, t: "七番渡りは、塩の森の縁に着いた。" }],
       },
@@ -1238,7 +1238,7 @@ const list: Scene[] = [
         if: { flag: "pass_failed" },
         then: [
           {
-            if: { flag: "pass_reserve" },
+            if: { shell: "any" },
             then: [{ s: "sayo", t: "数えて。人を。糧を。……峠に残してきた殻も、数に入れて。" }],
             else: [
               {
