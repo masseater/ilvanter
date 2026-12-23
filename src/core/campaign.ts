@@ -210,6 +210,8 @@ export const TERMS = {
   hornToll: 5,
   rationToll: 1,
   lateKeepers: 1,
+  decoyDelay: 3,
+  beamHold: BEAM_HOLD,
 };
 
 export function holdWeight(c: Campaign): number {
@@ -302,11 +304,12 @@ export function fieldMission(c: Campaign, missionId: string): MissionDef {
       [3, 6],
     ] as const;
     for (let i = 0; i < passKeepers(c); i++) enemies.push({ x: spots[i]![0], y: spots[i]![1], type: "keeper" });
-    if (c.relics.includes("chart")) enemies = enemies.filter((e) => !(e.type === "keeper" && e.x === 6 && e.y === 2));
+    if (c.relics.includes("chart")) reinforcements = (reinforcements ?? []).filter((r) => r.x >= m.map[0]!.length - 1);
     if (c.flags.pass_scouted && passLate(c) === 0) {
       const i = (reinforcements ?? []).findIndex((r) => r.type === "keeper");
       if (i >= 0) reinforcements = reinforcements!.filter((_, j) => j !== i);
     }
+    if (c.flags.pass_decoy) reinforcements = (reinforcements ?? []).map((r) => ({ ...r, turn: r.turn + TERMS.decoyDelay }));
   }
   return { ...m, enemies, tide, pickups, reinforcements };
 }
@@ -329,6 +332,7 @@ export function passNotes(c: Campaign): string[] {
   if (late && !c.flags.pass_scouted) out.push(`峠に着くのが遅れた。西の口に潮守が${late}体多く立っている。`);
   if (late && c.flags.pass_scouted) out.push("峠に着くのが遅れ、潮守が集まっていた。道を知っていたので、増えた潮守を避けて入る。");
   if (!late && c.flags.pass_scouted) out.push("峠の道を知っている。東の尾根から後で降りてくるはずの潮守を、先に避けて入る。");
+  if (c.flags.pass_decoy) out.push(`谷の灯に釣られて、後から来る潮守は${TERMS.decoyDelay}番遅れる。`);
   if (c.relics.includes("chart")) out.push("峠の見取り図で、西の口の岩陰の潮守を避ける道が分かっている。");
   return out;
 }
@@ -770,12 +774,25 @@ export function muster(c: Campaign): boolean {
   return true;
 }
 
+export const passed = (c: Campaign): boolean => !!(c.flags.escaped_pass || c.flags.pass_failed);
+
 export function canCobble(c: Campaign): boolean {
+  if (passed(c)) return false;
   return shellsPossible(c) < shellsNeeded(c) || (c.stage.t === "deploy" && !c.frames.some((f) => operable(c, f)));
 }
 
 export function cobble(c: Campaign): FrameBuild | null {
-  if (!canCobble(c)) return null;
+  return canCobble(c) ? beamFrame(c) : null;
+}
+
+export const beamsLeft = (c: Campaign): boolean => HOLD_BASE - (Number(c.flags.cobbled ?? 0) + 1) * BEAM_HOLD >= HOLD_FLOOR;
+
+export function idlePilot(c: Campaign): Pilot | undefined {
+  const seated = new Set(c.frames.filter((x) => operable(c, x)).map((x) => x.pilot));
+  return Object.values(c.pilots).find((p) => p.alive && p.injury === 0 && !seated.has(p.id));
+}
+
+export function beamFrame(c: Campaign): FrameBuild {
   const idle = c.frames.filter((x) => !operable(c, x));
   const f = idle.sort((a, b) => Object.keys(b.slots).length - Object.keys(a.slots).length)[0] ?? emptyFrame(c);
   const fill = (s: Slot, beam: string) => {

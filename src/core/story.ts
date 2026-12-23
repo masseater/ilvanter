@@ -8,6 +8,10 @@ import { RELIC_NAME } from "./battle.ts";
 import {
   TERMS,
   addPart,
+  beamFrame,
+  beamsLeft,
+  idlePilot,
+  passed,
   canGrow,
   consumption,
   crewRepair,
@@ -50,6 +54,7 @@ export type Cond =
   | { hasPart: string }
   | { damaged: true | "broken" }
   | { injured: true }
+  | { spareBeam: true }
   | { canGrow: string }
   | { reached: string }
   | { swallowed: string }
@@ -82,6 +87,7 @@ export type Effect = {
   rescue?: string;
   halfDay?: boolean;
   wearLegs?: number;
+  beamShell?: boolean;
 };
 
 export type Step =
@@ -161,6 +167,7 @@ export function test(c: Campaign, cond: Cond): boolean {
     return c.parts.some((p) => m.has(p.uid) && (p.hp > 0 || cond.damaged === "broken") && p.hp < part(p.def).armor);
   }
   if ("injured" in cond) return Object.values(c.pilots).some((p) => p.alive && p.injury > 0);
+  if ("spareBeam" in cond) return !!idlePilot(c) && beamsLeft(c);
   if ("canGrow" in cond) return !!learner(c, cond.canGrow);
   if ("reached" in cond) return node(c.node).x >= node(cond.reached).x;
   if ("swallowed" in cond) return c.tide >= node(cond.swallowed).x;
@@ -174,8 +181,6 @@ const soundLegs = (c: Campaign) => {
   const legs = new Set(c.frames.map((f) => f.slots.legs));
   return c.parts.filter((p) => legs.has(p.uid) && p.hp > 1);
 };
-
-export const passed = (c: Campaign) => !!(c.flags.escaped_pass || c.flags.pass_failed);
 
 export function learner(c: Campaign, who: string): Pilot | undefined {
   if (who !== "junior") return canGrow(c.pilots[who]) ? c.pilots[who] : undefined;
@@ -191,6 +196,7 @@ export function lacking(c: Campaign, cond: Cond): string[] {
   if ("relic" in cond) return [`${RELIC_NAME[cond.relic] ?? "遺物"}を積んでいない`];
   if ("spare" in cond)
     return [cond.spare === "value" ? "売れる予備の部位が無い" : cond.spare === "sound" ? "覆いの残る予備の部位が無い" : "予備の部位が無い"];
+  if ("spareBeam" in cond) return [idlePilot(c) ? "外せる梁がもう無い" : "殻に乗っていない、動ける乗り手がいない"];
   if ("injured" in cond) return ["負傷した乗り手がいない"];
   if ("canGrow" in cond) return [`${PILOTS[cond.canGrow]?.name ?? "乗り手"}に教えることがもう無い`];
   if ("soundLegs" in cond) return ["支えられる脚の殻が無い"];
@@ -279,6 +285,7 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
     c.res.provisions += spares.length * e.sellSpares;
     if (spares.length) notes.push(`予備の部位${spares.length}つを糧${spares.length * e.sellSpares}に換えた`);
   }
+  if (e.beamShell) notes.push(`${beamFrame(c).name}を組んだ`);
   if (e.journal) c.journal.push({ day: c.day, text: fill(c, e.journal, { ops: [], pc: 0, effect: e }) });
   return notes;
 }
@@ -311,6 +318,9 @@ export function kanji(n: number): string {
   const o = n % 10;
   return `${t > 1 ? DIGITS[t] : ""}十${o ? DIGITS[o] : ""}`;
 }
+
+export const nextCycle = (meta: { cycle?: number }): number => Math.max(1, meta.cycle ?? 1) + 1;
+export const cycleLabel = (cycle: number): string => `${kanji(cycle)}周目を始める`;
 
 type GiveKey = "provisions" | "scrap" | "people";
 

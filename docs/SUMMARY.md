@@ -30,6 +30,7 @@
   - [8回目の評価の指摘を画面で確かめる](evidence/fixes8.md)
   - [9回目の評価の指摘を画面で確かめる](evidence/fixes9.md)
   - [10回目の評価の指摘を画面で確かめる](evidence/fixes10.md)
+  - [11回目の評価の指摘を画面で確かめる](evidence/fixes11.md)
   - [仕組みを壊す検査](evidence/mutations.md)
   - [殻が尽きた渡りの立て直し](evidence/shellless.md)
   - [曲と効果音の確認](evidence/audio-check.md)
@@ -44,4 +45,5 @@
   - [評価役の試遊 8回目](evidence/review-8.md)
   - [評価役の試遊 9回目](evidence/review-9.md)
   - [評価役の試遊 10回目](evidence/review-10.md)
+  - [評価役の試遊 11回目](evidence/review-11.md)
 - [弱い点](weaknesses.md)

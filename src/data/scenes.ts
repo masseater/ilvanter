@@ -508,7 +508,11 @@ const list: Scene[] = [
       {
         if: { flag: "cliff_short" },
         then: [
-          { s: "mio", t: "縄はできてる。脚を一本ずつ吊って、{trip}日で越える。" },
+          {
+            if: { alive: "mio" },
+            then: [{ s: "mio", t: "縄はできてる。脚を一本ずつ吊って、{trip}日で越える。" }],
+            else: [{ s: "sayo", t: "ミオが残した縄がある。脚を一本ずつ吊って、{trip}日で越えられる。" }],
+          },
           { s: "jin", t: "吊るのは俺の仕事だ。落としたら、母脚ごと谷底だがな。" },
         ],
         else: [
@@ -589,9 +593,9 @@ const list: Scene[] = [
           },
           {
             label: "資材を塩漬けの糧に換える",
-            if: { scrap: 10 },
+            if: { scrap: 6 },
             then: [
-              { do: { give: { scrap: -10, provisions: 12 }, journal: "灰の宿場で、資材を糧に換えた。" } },
+              { do: { give: { scrap: -6, provisions: 7 }, journal: "灰の宿場で、資材を糧に換えた。" } },
               { s: "matsu", t: "資材は冬の薪にもなる。ありがたくもらうよ。" },
             ],
           },
@@ -799,6 +803,10 @@ const list: Scene[] = [
         ],
       },
       { s: "sayo", t: "先導。……あれに乗っているのが本当にエダなら、連れて帰りたい。でも、皆の命と引き換えにはしない。" },
+      {
+        s: "jin",
+        t: "なら、潮から離れた所で膝を折らせろ。倒れた殻から投げ出されたら、隣の升から背負える。まわりまで潮に沈む所で倒せば、助けようがない。",
+      },
       { battle: "pass" },
       {
         if: { not: { flag: "escaped_pass" } },
@@ -1074,6 +1082,21 @@ const list: Scene[] = [
             label: "皆を休ませる（全員の負傷が治る）",
             if: { injured: true },
             then: [{ do: { heal: true, journal: "峠の前夜、皆を早く休ませた。" } }, { s: "sayo", t: "久しぶりに、皆が眠ってる。" }],
+          },
+          {
+            label: "母脚の梁で殻をもう一機組む（母脚に積める量が{#term:beamHold}減る。今夜は部位が直らない）",
+            if: { spareBeam: true },
+            then: [
+              { do: { beamShell: true } },
+              { s: "jin", t: "梁の殻だ。見てくれは悪いが、峠を歩く脚は増える。……そのぶん、母脚に積める荷は減ったぞ。" },
+            ],
+          },
+          {
+            label: "谷へ囮の灯を並べる（峠で後から来る潮守が{term:decoyDelay}番遅れる）",
+            then: [
+              { do: { set: { pass_decoy: true }, journal: "峠の前夜、谷へ囮の灯を並べた。" } },
+              { s: "jin", t: "潮守は灯のほうへ下りる。違うと気づいて戻るまでの番を、使い切れ。" },
+            ],
           },
           {
             label: "灯を早く消す（何もしない）",

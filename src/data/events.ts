@@ -43,7 +43,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_stash",
     bg: "camp",
-    span: "always",
+    span: "beforePass",
     cast: ["haru"],
     when: { flag: "escaped_quarry" },
     weight: 4,
@@ -75,7 +75,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_shift",
     bg: "camp",
-    span: "always",
+    span: "beforePass",
     cast: [],
     when: { all: [{ heavy: 0.8 }, { spare: true }] },
     weight: 6,
@@ -106,7 +106,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_allnight",
     bg: "camp",
-    span: "always",
+    span: "beforePass",
     cast: [],
     when: { all: [{ damaged: true }, { scrap: 4 }] },
     weight: 3,
@@ -135,7 +135,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_bell",
     bg: "camp",
-    span: "always",
+    span: "beforePass",
     cast: [],
     when: { all: [{ flag: "knows_pressure" }, { spare: "value" }] },
     weight: 8,
@@ -161,7 +161,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_trader",
     bg: "camp",
-    span: "always",
+    span: "beforePass",
     cast: [],
     when: { day: 3 },
     weight: 3,
@@ -198,7 +198,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_tou",
     bg: "camp",
-    span: "always",
+    span: "beforePass",
     cast: ["tou", "haru"],
     when: { flag: "took_refugees" },
     weight: 6,
@@ -231,7 +231,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_roku",
     bg: "camp",
-    span: "always",
+    span: "beforePass",
     cast: [],
     when: { flag: "saved_roku" },
     weight: 5,
@@ -584,7 +584,7 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_joint",
     bg: "camp",
-    span: "always",
+    span: "beforePass",
     cast: [],
     when: { all: [{ day: 8 }, { heavy: 0.5 }] },
     weight: 4,

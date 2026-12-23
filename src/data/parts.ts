@@ -348,6 +348,13 @@ const enemies: EnemyDef[] = [
     drops: [{ kind: "supply", what: "scrap", amount: 2 }],
   },
   {
+    id: "beast_lured",
+    name: "寄ってきた白化獣",
+    ai: "beast",
+    aim: 0,
+    parts: { core: "core_beast", legs: "legs_beast", armL: "claw_beast" },
+  },
+  {
     id: "beast_young",
     name: "白化獣の仔",
     ai: "beast",

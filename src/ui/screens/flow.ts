@@ -27,7 +27,7 @@ import {
   type FrameBuild,
 } from "../../core/campaign.ts";
 import { backToHub, deploy, leaveResult, travel } from "../../core/flow.ts";
-import { sceneFight } from "../../core/story.ts";
+import { cycleLabel, nextCycle, sceneFight } from "../../core/story.ts";
 import { readHead, readSave, sameRun, type SaveSlot } from "../../core/save.ts";
 import type { MissionDef } from "../../core/types.ts";
 import { tidePlanNote } from "../../core/battle.ts";
@@ -867,6 +867,7 @@ export function demoEndScreen(app: App): Screen {
   if (!c.flags.cleared_recorded) {
     c.flags.cleared_recorded = true;
     app.meta.cleared++;
+    app.meta.cycle = c.cycle;
     app.meta.echo = echoOf(c);
     app.meta.bestDays = app.meta.bestDays === null ? c.day : Math.min(app.meta.bestDays, c.day);
     const ending = c.flags.pass_failed ? "shellless" : c.flags.saved_eda ? "eda" : c.flags.serpent_down ? "serpent" : "escape";
@@ -960,10 +961,10 @@ export function demoEndScreen(app: App): Screen {
               {
                 class: "btn primary",
                 onclick: () => {
-                  app.newGame(Math.max(2, c.cycle + 1));
+                  app.newGame(nextCycle(c));
                 },
               },
-              "二周目を始める",
+              cycleLabel(nextCycle(c)),
             ),
           ),
         ),

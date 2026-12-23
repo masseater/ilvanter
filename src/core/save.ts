@@ -91,7 +91,7 @@ export function deleteSave(kv: KV, slot: SaveSlot) {
   kv.removeItem(key(slot));
 }
 
-export type Meta = { cleared: number; bestDays: number | null; endings: string[]; seenHints: string[]; echo?: Echo };
+export type Meta = { cleared: number; cycle?: number; bestDays: number | null; endings: string[]; seenHints: string[]; echo?: Echo };
 
 export function readMeta(kv: KV): Meta {
   try {
