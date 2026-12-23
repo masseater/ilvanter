@@ -4,7 +4,7 @@ import { part } from "../data/parts.ts";
 import { mission } from "../data/missions.ts";
 import { RELICS } from "../data/relics.ts";
 import { SIGHT_BASE } from "../data/rules.ts";
-import { GATE_HP, RELIC_NAME } from "./battle.ts";
+import { RELIC_NAME } from "./battle.ts";
 import {
   TERMS,
   addPart,
@@ -12,6 +12,7 @@ import {
   consumption,
   crewRepair,
   gainXp,
+  gateHp,
   operable,
   overloaded,
   fmtDays,
@@ -45,6 +46,7 @@ export type Cond =
   | { provisions: number }
   | { heavy: number }
   | { spare: true | "value" | "sound" }
+  | { soundLegs: true }
   | { hasPart: string }
   | { damaged: true | "broken" }
   | { injured: true }
@@ -152,6 +154,7 @@ export function test(c: Campaign, cond: Cond): boolean {
   if ("provisions" in cond) return c.res.provisions >= cond.provisions;
   if ("heavy" in cond) return holdWeight(c) >= holdCapacity(c) * cond.heavy;
   if ("spare" in cond) return spareParts(c).some((p) => cond.spare === true || (cond.spare === "value" ? part(p.def).value > 0 : p.hp > 1));
+  if ("soundLegs" in cond) return soundLegs(c).length > 0;
   if ("hasPart" in cond) return c.parts.some((p) => p.def === cond.hasPart);
   if ("damaged" in cond) {
     const m = mountedUids(c);
@@ -166,6 +169,11 @@ export function test(c: Campaign, cond: Cond): boolean {
   if ("all" in cond) return cond.all.every((x) => test(c, x));
   return cond.any.some((x) => test(c, x));
 }
+
+const soundLegs = (c: Campaign) => {
+  const legs = new Set(c.frames.map((f) => f.slots.legs));
+  return c.parts.filter((p) => legs.has(p.uid) && p.hp > 1);
+};
 
 export const passed = (c: Campaign) => !!(c.flags.escaped_pass || c.flags.pass_failed);
 
@@ -185,6 +193,7 @@ export function lacking(c: Campaign, cond: Cond): string[] {
     return [cond.spare === "value" ? "売れる予備の部位が無い" : cond.spare === "sound" ? "覆いの残る予備の部位が無い" : "予備の部位が無い"];
   if ("injured" in cond) return ["負傷した乗り手がいない"];
   if ("canGrow" in cond) return [`${PILOTS[cond.canGrow]?.name ?? "乗り手"}に教えることがもう無い`];
+  if ("soundLegs" in cond) return ["支えられる脚の殻が無い"];
   if ("hasPart" in cond) return [`${part(cond.hasPart).name}が無い`];
   if ("damaged" in cond) return ["傷んだ部位が無い"];
   if ("alive" in cond) return [`${PILOTS[cond.alive]?.name ?? "乗り手"}がいない`];
@@ -221,15 +230,9 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
   if (e.tide) c.tide += e.tide;
   if (e.halfDay) c.tide += tidePerDay(c) * 0.5;
   if (e.wearLegs) {
-    let n = 0;
-    for (const f of c.frames) {
-      const legs = f.slots.legs ? c.parts.find((p) => p.uid === f.slots.legs) : undefined;
-      if (legs && legs.hp > 1) {
-        legs.hp = Math.max(1, legs.hp - e.wearLegs);
-        n++;
-      }
-    }
-    if (n) notes.push(`殻${n}機の脚の装甲が${e.wearLegs}減った`);
+    const worn = soundLegs(c);
+    for (const legs of worn) legs.hp = Math.max(1, legs.hp - e.wearLegs);
+    if (worn.length) notes.push(`殻${worn.length}機の脚の装甲が減った`);
   }
   if (e.tideMargin !== undefined) c.tide = Math.max(c.tide, node(c.node).x - e.tideMargin * tidePerDay(c));
   if (e.days) notes.push(...passDays(c, e.days));
@@ -253,7 +256,7 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
   }
   if (e.xp) {
     const p = learner(c, e.xp.pilot);
-    if (p) gainXp(c, p, e.xp.n);
+    if (p) gainXp(p, e.xp.n);
   }
   if (e.aim) {
     const p = c.pilots[e.aim.pilot];
@@ -366,6 +369,8 @@ function token(c: Campaign, key: string, arg: string, at?: Where): number | stri
       return (part(arg).tidePull ?? 0).toFixed(2);
     case "route":
       return node(arg).days ?? 1;
+    case "trip":
+      return Number(c.flags.trip_days ?? node(c.node).days ?? 1);
     case "term":
       if (!(arg in TERMS)) throw new Error(`term ${arg}`);
       return TERMS[arg as keyof typeof TERMS];
@@ -374,7 +379,7 @@ function token(c: Campaign, key: string, arg: string, at?: Where): number | stri
     case "shots": {
       const w = part(arg).weapon;
       if (!w) throw new Error(`weapon ${arg}`);
-      return Math.ceil(GATE_HP / w.dmg);
+      return Math.ceil(gateHp(c) / w.dmg);
     }
     case "foes": {
       const [m, type] = arg.split(".");
@@ -398,7 +403,7 @@ function branchEnd(ops: Op[], at: number): number {
   return (ops[next] as { to: number }).to;
 }
 
-function dryRun(c0: Campaign, ops: Op[], at: number, index: number): Campaign {
+export function dryRun(c0: Campaign, ops: Op[], at: number, index: number): Campaign {
   const op = ops[at];
   if (op?.op !== "choice") throw new Error(`not a choice at ${at}`);
   const c = structuredClone(c0);

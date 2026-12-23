@@ -15,7 +15,7 @@ import {
   travelDays,
   type Campaign,
 } from "./campaign.ts";
-import { advance, choose, proceed, setScenes, test, type Scene, type Shown } from "./story.ts";
+import { advance, choose, proceed, sceneOps, setScenes, test, type Scene, type Shown } from "./story.ts";
 import { EVENTS, type DeckEvent } from "../data/events.ts";
 import type { SaveSlot } from "./save.ts";
 
@@ -24,9 +24,12 @@ setLootPicker(chooseLoot);
 const EVENT_BY_ID = new Map<string, Scene>(EVENTS.map((e) => [e.id, e]));
 setScenes((id) => EVENT_BY_ID.get(id) ?? scene(id));
 
+const spendsNight = (id: string) => sceneOps(id).some((o) => o.op === "do" && o.effect.set?.no_repair_tonight);
+
 export function eventOpen(c: Campaign, e: DeckEvent): boolean {
   return (
     !c.flags[`seen_${e.id}`] &&
+    !(c.flags.no_repair_tonight && spendsNight(e.id)) &&
     (e.span === "always" || test(c, { passed: false })) &&
     e.cast.every((id) => test(c, { alive: id })) &&
     test(c, e.when)
@@ -171,6 +174,7 @@ export function travel(c: Campaign, to: string): string[] {
   const days = travelDays(c, to);
   const notes = passDays(c, days);
   c.flags.ev_nights = days;
+  c.flags.trip_days = days;
   c.node = to;
   c.visited.push(to);
   if (gameOverCheck(c)) return notes;

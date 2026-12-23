@@ -345,26 +345,30 @@ function log(b: Battle, text: string, tone?: "hit" | "miss" | "warn" | "info" | 
   if (b.log.length > 200) b.log.splice(0, b.log.length - 200);
 }
 
-export type TidePlan = { shift: number; sooner: number; surge: number };
+export type TidePlan = { shift: number; sooner: number; surge: number; lag: number; first: number; cause: string };
 
 const SURGE_TURNS = 8;
 
 export function tidePlan(m: MissionDef, cols: number): TidePlan {
   const J = m.tide.rowJitter;
+  const haste = m.tide.haste ?? 0;
+  const lag = m.tide.lag ?? 0;
   const placed = [...m.enemies, ...m.pickups, ...m.allyStart];
   const clear = (shift: number, delay: number) =>
     placed.every((p) => {
-      const acc = Math.max(0, 3 - Math.max(1, delay)) / m.tide.every;
+      const acc = Math.max(0, 3 - Math.max(1, delay - haste)) / m.tide.every;
       return p.x < m.tide.start - shift - Math.floor(acc + J[p.y % J.length]!);
     });
   let shift = 0;
   while (shift < cols && clear(shift + 1, m.tide.delay)) shift++;
   let delay = m.tide.delay;
-  const floor = Math.max(1, m.tide.delay - (cols - shift) * m.tide.every);
+  const floor = Math.max(1 + haste, m.tide.delay - (cols - shift) * m.tide.every);
   while (delay > floor && clear(shift, delay - 1)) delay--;
   const sooner = m.tide.delay - delay;
   const rest = Math.max(0, cols - shift - sooner / m.tide.every);
-  return { shift, sooner, surge: rest / SURGE_TURNS };
+  const surge = rest / SURGE_TURNS;
+  const first = (surge > 0 ? Math.min(delay, SURGE_FROM) : delay) + lag;
+  return { shift, sooner, surge, lag, first, cause: m.tide.cause ?? "" };
 }
 
 export function pressTide(b: Battle, plan: TidePlan) {
@@ -379,13 +383,22 @@ export function pressTide(b: Battle, plan: TidePlan) {
 }
 
 export function tidePlanNote(plan: TidePlan): string | null {
-  const parts = [
-    plan.shift ? `${plan.shift}升近くから始まる` : "",
-    plan.sooner ? `${plan.sooner}番早く動き出す` : "",
-    plan.surge ? `${SURGE_FROM}番目から速く寄せ、${SURGE_TURNS}番で${Math.max(1, Math.round(plan.surge * SURGE_TURNS))}升多く進む` : "",
+  const why = [
+    plan.sooner ? `母脚に近いぶん${plan.sooner}番早まり` : "",
+    plan.lag ? `${plan.cause}ぶん${Math.abs(plan.lag)}番${plan.lag > 0 ? "遅れて" : "早まり"}` : "",
   ].filter(Boolean);
-  if (!parts.length) return null;
-  return `母脚の背後まで潮が来ている。この戦場の潮は${parts.join("。")}。`;
+  const near = [
+    plan.shift ? `${plan.shift}升近くから始まる` : "",
+    plan.surge
+      ? `第${surgeFrom(plan.lag)}番から速く寄せ、${SURGE_TURNS}番で${Math.max(1, Math.round(plan.surge * SURGE_TURNS))}升多く進む`
+      : "",
+  ].filter(Boolean);
+  const out = [
+    near.length || plan.sooner ? "母脚の背後まで潮が来ている" : "",
+    near.length ? `この戦場の潮は${near.join("。")}` : "",
+    why.length ? `潮の動き出しは${why.join("、")}、第${plan.first}番の終わりになる` : "",
+  ].filter(Boolean);
+  return out.length ? `${out.join("。")}。` : null;
 }
 
 export const GATE_HP = 6;
@@ -463,7 +476,7 @@ export function mendGate(b: Battle): { x: number; y: number }[] {
     const y = Math.floor(i / b.w);
     if (unitAt(b, x, y) || b.pickups.some((p) => p.x === x && p.y === y)) continue;
     setTerrain(b, i, "gate");
-    b.pillarHp[i] = GATE_HP;
+    b.pillarHp[i] = b.gateHp ?? GATE_HP;
     cells.push({ x, y });
   }
   return cells;
@@ -910,12 +923,15 @@ export function apply(b: Battle, c: Command): string | null {
 }
 
 export const SURGE_FROM = 3;
+const surgeFrom = (lag = 0) => SURGE_FROM + Math.max(0, lag);
 export const FLOOD_RATE = 4;
 
 function tideStep(b: Battle, turn: number): number {
   const t = b.tide;
   return (
-    (turn >= t.delay ? t.rate : 0) + (turn >= SURGE_FROM ? (t.surge ?? 0) : 0) + (t.flood !== undefined && turn >= t.flood ? FLOOD_RATE : 0)
+    (turn - (t.lag ?? 0) >= t.delay ? t.rate : 0) +
+    (turn >= surgeFrom(t.lag) ? (t.surge ?? 0) : 0) +
+    (t.flood !== undefined && turn >= t.flood ? FLOOD_RATE : 0)
   );
 }
 
@@ -1146,6 +1162,7 @@ export function createBattle(
     acc: 0,
     rate,
     delay: m.tide.delay,
+    ...(m.tide.lag ? { lag: m.tide.lag } : {}),
     jitter: m.tide.rowJitter,
     extra: new Array(h).fill(0),
     front: new Array(h).fill(m.tide.start),

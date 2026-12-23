@@ -176,6 +176,7 @@ const list: Scene[] = [
           },
           {
             label: "断り、糧を分ける",
+            if: { provisions: 6 },
             then: [
               { do: { give: { provisions: -6 }, journal: "ニレの集落に糧を分け、人は乗せなかった。" } },
               { s: "elder", t: "……恩に着る。" },
@@ -402,8 +403,14 @@ const list: Scene[] = [
             if: { all: [{ not: { relic: "heart" } }, { margin: 1.8 }] },
             then: [{ do: { tide: 0.8 } }, { s: "sayo", t: "東の空が白い。……潮が、一晩で{#done:tide}日分進んだ。" }],
             else: [
-              { do: { tideMargin: 1 } },
-              { s: "sayo", t: "東の空が白い。……潮が、母脚の最後尾から{done:tideMargin}日のところまで寄せた。" },
+              {
+                if: { margin: 1 },
+                then: [
+                  { do: { tideMargin: 1 } },
+                  { s: "sayo", t: "東の空が白い。……潮が、母脚の最後尾から{done:tideMargin}日のところまで寄せた。" },
+                ],
+                else: [{ s: "sayo", t: "東の空が白い。……潮が、もう母脚の最後尾のすぐ後ろまで来ている。" }],
+              },
             ],
           },
         ],
@@ -501,17 +508,18 @@ const list: Scene[] = [
       {
         if: { flag: "cliff_short" },
         then: [
-          { s: "mio", t: "縄はできてる。脚を一本ずつ吊って、{term:cliffShort}日で越える。" },
+          { s: "mio", t: "縄はできてる。脚を一本ずつ吊って、{trip}日で越える。" },
           { s: "jin", t: "吊るのは俺の仕事だ。落としたら、母脚ごと谷底だがな。" },
         ],
         else: [
-          { s: "jin", t: "{route:cliff}日かかる。その間、潮は休まない。" },
+          { s: "jin", t: "{trip}日かかる。その間、潮は休まない。" },
           { s: N, t: "一日目の昼、母脚の三本目の脚が、崩れた路肩を踏み抜いた。脚が宙に浮いたまま、母脚は傾いて止まった。" },
           { s: "jin", t: "下ろすまで母脚は進めん。殻で支えるか、荷を落として軽くするか、路肩を組み直すかだ。" },
           {
             choice: [
               {
                 label: "殻で母脚の脚を支える（母脚は止まらないが、殻の脚が削れる）",
+                if: { soundLegs: true },
                 then: [
                   { do: { wearLegs: 3, journal: "崖の旧道で、殻の脚で母脚を支えた。" } },
                   { s: "jin", t: "持ちこたえた。殻の膝は甲板で継げ。継ぐ前に戦えば、脚から折れるぞ。" },
@@ -555,8 +563,8 @@ const list: Scene[] = [
       { s: N, t: "母脚は崖にしがみつくように歩いた。" },
       {
         if: { flag: "cliff_short" },
-        then: [{ do: { journal: "崖の旧道を、脚を吊って{term:cliffShort}日で越えた。" } }],
-        else: [{ do: { journal: "崖の旧道を{route:cliff}日かけて越えた。" } }],
+        then: [{ do: { journal: "崖の旧道を、脚を吊って{trip}日で越えた。" } }],
+        else: [{ do: { journal: "崖の旧道を{trip}日かけて越えた。" } }],
       },
       { end: "hub" },
     ],
@@ -959,7 +967,7 @@ const list: Scene[] = [
       { s: N, t: "塩田の村。白く平らな田に潮の塩が薄く積もり、人々が木の掻き板で塩を寄せている。" },
       { s: "yachi", t: "潮の塩は人を石にする。だが煮詰めて固めれば、肉を腐らせない。わしらはそれで食ってきた。" },
       { s: "sayo", t: "峠の道を知ってる？　西の口までの。" },
-      { s: "yachi", t: "知っているとも。潮守は潮より先に峠へ集まる。着くのが遅い渡りほど、西の口で待つ番人が多い。" },
+      { s: "yachi", t: "知っているとも。潮守は潮より先に峠へ集まる。遅れて着いた渡りには、西の口で待つ番人が{term:lateKeepers}体増える。" },
       { s: "yachi", t: "どこに立つかも知っている。……だが、ただでは教えん。" },
       {
         choice: [
