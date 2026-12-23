@@ -83,7 +83,7 @@ iPhone 15（393×659）、iPhone SE（320×568）、Pixel 7（412×839）、iPad
 
 表題から終幕までを人の操作だけで通す試遊は `node e2e/mobile-play.ts <URL> <方針> <種>` で回す。iPhone 15 を真似て押す、2度押す、なぞるだけで遊び、`DESK=1` を付けると 1440×900 のデスクトップでマウスだけで遊ぶ。手は自動方針と同じ選び方（戦場の手、会話の選択、甲板で休む・糧を集める・寄り道、行路）で、甲板の部位の付け替えはしない。
 
-手元のビルドで回した結果。その後に公開したビルド（main MAINSHA、[masseater.github.io/ilvanter](https://masseater.github.io/ilvanter/)）は、js と css のハッシュがこれと一致した。
+手元のビルドで回した結果。その後に公開したビルド（main 0bf5b40、[masseater.github.io/ilvanter](https://masseater.github.io/ilvanter/)）は、js と css のハッシュがこれと一致した。
 
 | 通し | 道筋 | 戦闘 | 押した回数 | 門を撃った | 僚機の隣から歩いた | 盤の下の敵を押して誤射なし | 結果 |
 |---|---|---|---|---|---|---|---|
