@@ -186,7 +186,7 @@ export function chooseIndex(
   if (id === "saltpan")
     return p.battle === "cautious" ? pick("塩湯", "道を聞く", "何も") : p.lighten ? pick("道を聞く", "塩漬け") : pick("塩漬け", "道を聞く");
   if (id === "eve" && labels.some((l) => l.label.includes("斥候")))
-    return deployable(c).length < 3 ? pick("もう一機", "夜通し", "囮の灯") : pick("夜通し", "囮の灯");
+    return deployable(c).length < 3 ? pick("もう一機", "夜通し", "早く休ませる") : pick("夜通し", "早く休ませる");
   if (id === "eve") return p.heart === "keep" ? pick("積んだまま") : pick("置いていく", "寝かせて", "積んだまま");
   if (id === "ev_shift") return p.lighten ? pick("下ろす") : pick("積み直す", "下ろす");
   if (id === "ev_bell") return p.lighten ? pick("ばらして") : pick("積んだまま");
@@ -301,7 +301,7 @@ export type AutoResult = {
 };
 
 export function autoplay(c: Campaign, p: CampaignPolicy, seed: number, maxSteps = 4000, onStep?: (c: Campaign) => void): AutoResult {
-  const rng = seedRng(seed);
+  const rng = seedRng(Math.imul(seed + 1, 0x9e3779b1) >>> 0);
   let steps = 0;
   let uiOps = 0;
   let sceneLines = 0;

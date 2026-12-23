@@ -18,7 +18,10 @@ import {
   holdCapacity,
   holdWeight,
   partByUid,
+  passDanger,
   passNotes,
+  sortieWarning,
+  trailWarning,
   tidePerDay,
   battlePress,
   fieldMission,
@@ -26,7 +29,7 @@ import {
   type Campaign,
   type FrameBuild,
 } from "../../core/campaign.ts";
-import { backToHub, deploy, leaveResult, travel } from "../../core/flow.ts";
+import { backToHub, deploy, doomed, leaveResult, travel } from "../../core/flow.ts";
 import { cycleLabel, nextCycle, sceneFight } from "../../core/story.ts";
 import { readHead, readSave, sameRun, type SaveSlot } from "../../core/save.ts";
 import type { MissionDef } from "../../core/types.ts";
@@ -199,6 +202,9 @@ export function routeScreen(app: App): Screen {
               h("dd", null, routeTags(c, id)),
             )
           : h("p", { class: "muted" }, id === c.node ? "今いる場所" : c.visited.includes(id) ? "通ってきた場所" : "ここからは行けない"),
+        n.id === "pass" && reachable && margin >= 0 && passDanger(c, days)
+          ? h("p", { class: "bad ends" }, "着いた時の潮が近い。白蛇の角を折らずに峠を抜けると、潮に追いつかれて渡りが終わる。")
+          : null,
         fight !== "none" && reachable ? h("p", { class: "note" }, fight === "must" ? "戦いがある。" : "戦うか、避けるかを選べる。") : null,
         ...(fight !== "none" && reachable ? shortNote() : []),
         reachable
@@ -638,6 +644,8 @@ export function deployScreen(app: App): Screen {
   for (const e of field.enemies) enemyCount.set(e.type, (enemyCount.get(e.type) ?? 0) + 1);
   const press = battlePress(c, mid);
   const pressNote = tidePlanNote(press);
+  const endNote = sortieWarning(c, mid);
+  const trailing = trailWarning(c, mid);
   const westExit = m.extract === "west";
   return {
     mood: "hub",
@@ -696,6 +704,8 @@ export function deployScreen(app: App): Screen {
             : null,
           ...(mid === "pass" ? passNotes(c).map((t) => h("p", { class: t.includes("遅れた。") ? "red" : "muted" }, t)) : []),
           pressNote ? h("p", { class: "red" }, pressNote) : null,
+          trailing ? h("p", { class: "muted" }, trailing) : null,
+          endNote ? h("p", { class: "red ends" }, endNote) : null,
         ),
         h(
           "section",
@@ -754,13 +764,14 @@ export function resultScreen(app: App): Screen {
   if (c.stage.t !== "result") throw new Error("not result");
   const r = c.stage.report;
   const m = mission(r.mission);
+  const over = doomed(c);
   const next = () => {
     audio.play("click");
     leaveResult(c);
     app.sync();
   };
   return {
-    mood: r.result === "escaped" ? "hub" : "over",
+    mood: r.result === "escaped" && !over ? "hub" : "over",
     mount(_app, el) {
       el.className = "result-screen";
       el.append(
@@ -768,7 +779,11 @@ export function resultScreen(app: App): Screen {
           "section",
           { class: "panel result" },
           h("p", { class: "kicker" }, `${m.name}　${r.turns}番`),
-          h("h1", null, r.result === "escaped" ? "帰還" : r.result === "leaderLost" ? "先導を失った" : "誰も戻らなかった"),
+          h(
+            "h1",
+            null,
+            r.result === "escaped" ? (over ? "潮に追いつかれた" : "帰還") : r.result === "leaderLost" ? "先導を失った" : "誰も戻らなかった",
+          ),
           h(
             "div",
             { class: "cols" },
@@ -817,7 +832,7 @@ export function resultScreen(app: App): Screen {
                 ),
               )
             : null,
-          shellsPossible(c) < shellsNeeded(c)
+          !over && shellsPossible(c) < shellsNeeded(c)
             ? h(
                 "p",
                 { class: "warn" },

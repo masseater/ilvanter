@@ -1,15 +1,15 @@
 # 仕組みを壊す検査
 
-約束ごとに仕組みの側を1か所壊し、テストを走らせた。通れば残りのテストもすべて走らせる。194件のうち194件でテストが落ちた。全件の回で「運び屋は荷を担いで逃げる」だけが通ったので、テストを直してその1件を壊し直した。
+約束ごとに仕組みの側を1か所壊し、テストを走らせた。通れば残りのテストもすべて走らせる。226件のうち226件でテストが落ちた。
 
 | 壊した約束 | 壊した場所 | 最初に落ちたテスト |
 |---|---|---|
-| 寺：一晩休むと負傷が癒える | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
+| 寺：一晩休むと負傷が癒える | src/core/story.ts | 選択の結果に出す文 > 傷を癒やすと、癒えた人の名が出る（tests/corners.test.ts） |
 | 崖：縄があると日数が減る | src/core/campaign.ts | 旅の選択は、通しで着いた状態のどれでも約束どおりに効く > 崖の縄：編んであれば、崖の旧道が書いた日数で越えられ、暦もその分しか進まない（tests/choices.test.ts） |
 | 配給：糧の減りが下がる | src/core/campaign.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
 | 配給：人が半端でも必ず下がる | src/core/campaign.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
 | 盾：胴への弾を受ける | src/core/battle.ts | 盾は、説明どおりの割合で胴への弾を受ける > 3度に1度ほど受け、壊れた盾は受けない（tests/choices.test.ts） |
-| 盾：受ける割合 | src/core/battle.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > どの選択肢も約束の表を持ち、通しのどこかで実際に選べる（tests/choices.test.ts） |
+| 盾：受ける割合 | src/core/battle.ts | 盾は、説明どおりの割合で胴への弾を受ける > 3度に1度ほど受け、壊れた盾は受けない（tests/choices.test.ts） |
 | 盾：壊れたら受けない | src/core/battle.ts | 盾は、説明どおりの割合で胴への弾を受ける > 3度に1度ほど受け、壊れた盾は受けない（tests/choices.test.ts） |
 | 堰：水門を閉じると潮が遅れる | src/core/campaign.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > weir：選んだときの潮の動き出しは、選ばないときと書いた番だけ違う（tests/choices.test.ts） |
 | 堰：遅れが潮の寄せに消される | src/core/battle.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > 出撃前の潮の文に書いた番に、潮が実際に動き出す（tests/choices.test.ts） |
@@ -20,33 +20,33 @@
 | 潮の文に書く番 | src/core/battle.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > 出撃前の潮の文に書いた番に、潮が実際に動き出す（tests/choices.test.ts） |
 | 潮の文に書く理由 | src/core/campaign.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > 出撃前の潮の文に書いた番に、潮が実際に動き出す（tests/choices.test.ts） |
 | 堰：流れるのは上流の樽だけ | src/core/campaign.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > 堰：閉じて流されるのは、上流の糧の樽だけ（tests/choices.test.ts） |
-| 隧道：獣の増援が来ない | src/core/campaign.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > どの選択肢も約束の表を持ち、通しのどこかで実際に選べる（tests/choices.test.ts） |
+| 隧道：獣の増援が来ない | src/core/campaign.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > 隧道：崩すと獣の増援は一体も出ない。沼：葦原を回ると大きな獣が一頭減る（tests/choices.test.ts） |
 | 葦原：大きな獣が一頭減る | src/core/campaign.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > 隧道：崩すと獣の増援は一体も出ない。沼：葦原を回ると大きな獣が一頭減る（tests/choices.test.ts） |
 | 窪地：心臓を積むと潮守が増える | src/core/campaign.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > 窪地：心臓を積んで着くと、潮守が一体多い（tests/choices.test.ts） |
-| 峠：道を聞くと潮守が減る | src/core/campaign.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > 峠：道を聞く、見取り図、遅れて着くことは、重ねてもそれぞれ潮守を書いた数だけ変える（tests/choices.test.ts） |
+| 峠：道を聞くと潮守が減る | src/core/campaign.ts | 峠の前夜の備え > 囮の灯は、遅らせる潮守がいる夜だけ選べ、いない夜は理由が出る（tests/pass.test.ts） |
 | 峠：遅れて着いても道を聞けば減る | src/core/campaign.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > 峠：道を聞く、見取り図、遅れて着くことは、重ねてもそれぞれ潮守を書いた数だけ変える（tests/choices.test.ts） |
-| 峠：見取り図で潮守が減る | src/core/campaign.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > 峠：道を聞く、見取り図、遅れて着くことは、重ねてもそれぞれ潮守を書いた数だけ変える（tests/choices.test.ts） |
+| 峠：見取り図で潮守が減る | src/core/campaign.ts | 峠の前夜の備え > 囮の灯は、遅らせる潮守がいる夜だけ選べ、いない夜は理由が出る（tests/pass.test.ts） |
 | 峠：遅れると潮守が増える | src/core/campaign.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > 峠：道を聞く、見取り図、遅れて着くことは、重ねてもそれぞれ潮守を書いた数だけ変える（tests/choices.test.ts） |
 | 峠：手紙でエダの角が一度だけになる | src/core/campaign.ts | 戦場の選択は、通しで着いた状態のどれでも約束どおりに効く > 峠：手紙を読み上げると、白蛇は書いた回数より多く角を鳴らさない（tests/choices.test.ts） |
 | 角に招かれた潮で人が減る | src/core/campaign.ts | 戦いの後に書くことは、実際に起きたことと同じ > 残した敵と角の知らせは、甲板の「あと何日」が減った分と一致する（tests/choices.test.ts） |
-| 残した獣で潮が近づく | src/core/campaign.ts | 戦いの後に書くことは、実際に起きたことと同じ > 残した敵と角の知らせは、甲板の「あと何日」が減った分と一致する（tests/choices.test.ts） |
+| 残した獣で潮が近づく | src/core/campaign.ts | いま帰れば渡りが終わることを、帰る前に知らせる > 潮まで0.05、潮守1体、角が折れた：知らせと結果が一致する（tests/pass.test.ts） |
 | 残した獣の潮の日数の表示 | src/core/campaign.ts | 戦いの後に書くことは、実際に起きたことと同じ > 残した敵と角の知らせは、甲板の「あと何日」が減った分と一致する（tests/choices.test.ts） |
-| 残した白蛇で潮が近づく | src/core/campaign.ts | 戦いの後に書くことは、実際に起きたことと同じ > 残した敵と角の知らせは、甲板の「あと何日」が減った分と一致する（tests/choices.test.ts） |
+| 残した白蛇で潮が近づく | src/core/campaign.ts | いま帰れば渡りが終わることを、帰る前に知らせる > 潮まで0.05、潮守0体、角が立つ：知らせと結果が一致する（tests/pass.test.ts） |
 | 残した野盗が糧を盗む | src/core/campaign.ts | 戦いの後に書くことは、実際に起きたことと同じ > 残した敵と角の知らせは、甲板の「あと何日」が減った分と一致する（tests/choices.test.ts） |
 | 配給：夜の整備が下がる | src/core/campaign.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
 | 甲板員：夜の整備が上がる | src/core/campaign.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
-| 整備できない夜 | src/core/campaign.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > どの選択肢も約束の表を持ち、通しのどこかで実際に選べる（tests/choices.test.ts） |
+| 整備できない夜 | src/core/campaign.ts | 旅の選択は、通しで着いた状態のどれでも約束どおりに効く > 夜の整備：甲板員が増えた分と、直らない夜は、付けた部位の装甲に出る（tests/choices.test.ts） |
 | 整備できない夜は一晩だけ | src/core/campaign.ts | 旅の選択は、通しで着いた状態のどれでも約束どおりに効く > 夜の整備：甲板員が増えた分と、直らない夜は、付けた部位の装甲に出る（tests/choices.test.ts） |
 | 整備できない夜の出来事は続かない | src/core/flow.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
 | 日が経つと負傷が治る | src/core/campaign.ts | 日が進むと > 潮が1日分近づき、負傷が1日分癒え、付けた部位が直り、予備は直らない（tests/voyage.test.ts） |
 | 昇格：後で選んでも残る | src/data/roster.ts | 昇格で選ぶ技は、後回しにしても失わない > 位2と位3を続けて後回しにしても、技を二回、位ごとの候補から選べる（tests/choices.test.ts） |
 | 昇格：飛ばした位の技から選ぶ | src/data/roster.ts | 昇格で選ぶ技は、後回しにしても失わない > 位2と位3を続けて後回しにしても、技を二回、位ごとの候補から選べる（tests/choices.test.ts） |
 | 昇格：一度に二つ上がる | src/core/campaign.ts | 昇格で選ぶ技は、後回しにしても失わない > 一度の経験で位が二つ上がっても、技を二回選べる（tests/choices.test.ts） |
-| 効果：資源 | src/core/story.ts |  [ tests/voyage.test.ts ]（tests/voyage.test.ts） |
+| 効果：資源 | src/core/story.ts |  [ tests/corners.test.ts ]（tests/corners.test.ts） |
 | 効果：乗り手が加わる | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > どの選択肢も約束の表を持ち、通しのどこかで実際に選べる（tests/choices.test.ts） |
 | 効果：殻が加わる | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
 | 効果：遺物を降ろす | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
-| 効果：潮が近づく | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
+| 効果：潮が近づく | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > どの選択肢も約束の表を持ち、通しのどこかで実際に選べる（tests/choices.test.ts） |
 | 効果：半日 | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
 | 効果：脚が傷む | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
 | 支え：脚が無いのに選べる | src/core/story.ts |  [ tests/choices.test.ts ]（tests/choices.test.ts） |
@@ -56,7 +56,7 @@
 | 効果：甲板員 | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
 | 効果：すべて直す | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
 | 効果：壊れた部位も直す | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
-| 効果：予備を資材に | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > どの選択肢も約束の表を持ち、通しのどこかで実際に選べる（tests/choices.test.ts） |
+| 効果：予備を資材に | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
 | 効果：予備を降ろす | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
 | 効果：一番重いものを選ぶ | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
 | 効果：経験 | src/core/story.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > 選んだ後に起きることは、書いたことと過不足なく一致する（tests/choices.test.ts） |
@@ -81,27 +81,27 @@
 | 鋳る：資材が減る | src/core/campaign.ts | 甲板でできることは、通しで着いた甲板のどれでも書いたとおりに働く > 鋳る、直す、解くは、画面に出す値段と同じだけ資材を動かす（tests/choices.test.ts） |
 | 直す：資材が減る | src/core/campaign.ts | 甲板でできることは、通しで着いた甲板のどれでも書いたとおりに働く > 鋳る、直す、解くは、画面に出す値段と同じだけ資材を動かす（tests/choices.test.ts） |
 | 解く：資材が増える | src/core/campaign.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > どの選択肢も約束の表を持ち、通しのどこかで実際に選べる（tests/choices.test.ts） |
-| 持ち帰った物資が入る | src/core/campaign.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > どの選択肢も約束の表を持ち、通しのどこかで実際に選べる（tests/choices.test.ts） |
+| 持ち帰った物資が入る | src/core/campaign.ts | 戦いの後に書くことは、実際に起きたことと同じ > 持ち帰った荷は、書いた種類と量で母脚に入る（tests/choices.test.ts） |
 | 持ち帰った部位が入る | src/core/campaign.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > どの選択肢も約束の表を持ち、通しのどこかで実際に選べる（tests/choices.test.ts） |
 | 持ち帰った遺物が入る | src/core/campaign.ts | 持ち帰れなかった物と人は、後の話に出る > 関節を野盗に持ち去られたか、置いてきたかで、ジンの言葉が変わる（tests/voyage.test.ts） |
 | 連れ帰った人が増える | src/core/campaign.ts | 戦いの後に書くことは、実際に起きたことと同じ > 持ち帰った荷は、書いた種類と量で母脚に入る（tests/choices.test.ts） |
 | 二周目：角が固くなる | src/core/campaign.ts | 次の朝に変わることは、二周目に実際に変わる > 角を折れば角が、門を抜ければ門が、書いた値に固くなる（tests/choices.test.ts） |
-| 二周目：門が厚くなる | src/core/campaign.ts | 次の朝に変わることは、二周目に実際に変わる > 角を折れば角が、門を抜ければ門が、書いた値に固くなる（tests/choices.test.ts） |
+| 二周目：門が厚くなる | src/core/campaign.ts | 塩の峠の門 > 隧道を殻で抜けると、門の耐久が1減って始まる（tests/pass.test.ts） |
 | 二周目：立て直した門も厚い | src/core/battle.ts | 次の朝に変わることは、二周目に実際に変わる > 盛られた門は、白蛇が立て直した後も同じ厚さで立つ（tests/choices.test.ts） |
 | 二周目：門の発数の台詞 | src/core/story.ts | 次の朝に変わることは、二周目に実際に変わる > ジンの言う発数で、その周の門が崩れる（tests/choices.test.ts） |
 | 二周目：ソウの殻 | src/core/campaign.ts | 次の朝に変わることは、二周目に実際に変わる > 殻を失った周の次は、ソウの乗った殻が最初の朝から出せる（tests/choices.test.ts） |
 | 二周目：オト | src/core/campaign.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > どの選択肢も約束の表を持ち、通しのどこかで実際に選べる（tests/choices.test.ts） |
-| 二周目：ニレ | src/core/campaign.ts |  [ tests/field.test.ts ]（tests/field.test.ts） |
+| 二周目：ニレ | src/core/campaign.ts |  [ tests/corners.test.ts ]（tests/corners.test.ts） |
 | 二周目：南の旧道 | src/core/campaign.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > どの選択肢も約束の表を持ち、通しのどこかで実際に選べる（tests/choices.test.ts） |
 | 結び方が次の周へ渡る | src/core/campaign.ts | 次の朝に変わることは、二周目に実際に変わる > 終幕に着いた周の結び方は、次の周の始まりに渡る（tests/choices.test.ts） |
 | 崖の日数の台詞 | src/core/flow.ts | 旅の選択は、通しで着いた状態のどれでも約束どおりに効く > 崖の縄：編んであれば、崖の旧道が書いた日数で越えられ、暦もその分しか進まない（tests/choices.test.ts） |
-| 技：導き | src/core/battle.ts | 選択肢の約束を、通しで現れた状態の上で確かめる > どの選択肢も約束の表を持ち、通しのどこかで実際に選べる（tests/choices.test.ts） |
+| 技：導き | src/core/battle.ts | 技は、説明どおりに効く > lead（tests/promises.test.ts） |
 | 技：拾い屋 | src/core/battle.ts | 自動方針は台詞を変えても選ぶ手を見失わない > 心臓を捨てる方針は、窪地の夜に心臓を積んでいれば捨てる（tests/regressions.test.ts） |
-| 技：早足 | src/core/battle.ts |  [ tests/choices.test.ts ]（tests/choices.test.ts） |
+| 技：早足 | src/core/battle.ts | 技は、説明どおりに効く > swift（tests/promises.test.ts） |
 | 技：狙い手 | src/core/battle.ts | 細かな決まり > 胴より狙いにくい部位は、その分だけ命中が下がり、狙い手なら半分（tests/field.test.ts） |
 | 技：沈着 | src/core/battle.ts | 撃つこと > 構えて撃つと、沈着でない乗り手は10下がる（tests/field.test.ts） |
-| 技：継ぎ手 | src/core/battle.ts |  [ tests/choices.test.ts ]（tests/choices.test.ts） |
-| 技：頑丈 | src/core/campaign.ts |  [ tests/choices.test.ts ]（tests/choices.test.ts） |
+| 技：継ぎ手 | src/core/battle.ts | 野盗の頭と荷と継ぎ手の決まり > 継ぎ手は傷んだ部位を継ぐが、壊れた部位は継げない（tests/pass.test.ts） |
+| 技：頑丈 | src/core/campaign.ts | 技は、説明どおりに効く > sturdy（tests/promises.test.ts） |
 | 頭を倒すと野盗が散る | src/core/battle.ts | 野盗の頭 > 頭を倒すと残りの野盗は散り、撃たずに端へ逃げる（tests/field.test.ts） |
 | 茂みの的に当たりにくい | src/core/battle.ts | 命中の見込みは、盤の上のものごとに決まった分だけ動く > 茂みにいる的には10下がる（tests/field.test.ts） |
 | 高所から当たりやすい | src/core/battle.ts | 命中の見込みは、盤の上のものごとに決まった分だけ動く > 一段高い所から撃つと10上がり、半分の遮蔽は効かない（tests/field.test.ts） |
@@ -124,7 +124,7 @@
 | エダが潮の外へ投げ出される | src/core/battle.ts | 白蛇を倒した所と、エダ > 倒れた升が次に呑まれるなら、エダは隣の潮の外の升へ出て、番が変わっても残る（tests/field.test.ts） |
 | エダの行き先は次の潮の外 | src/core/battle.ts | 白蛇を倒した所と、エダ > 倒れた升が次に呑まれるなら、エダは隣の潮の外の升へ出て、番が変わっても残る（tests/field.test.ts） |
 | 白蛇を倒すと潮が流れ込む | src/core/battle.ts | 白蛇を倒した所と、エダ > 白蛇が倒れると、次の番から潮が番ごとに4升多く進む（tests/field.test.ts） |
-| 潮が追いつくと終わる | src/core/flow.ts | 潮が追いつくと、渡りは終わる > 母脚のいる所まで潮が来ると終わり、来なければ続く（tests/voyage.test.ts） |
+| 潮が追いつくと終わる | src/core/flow.ts | いま帰れば渡りが終わることを、帰る前に知らせる > 潮まで0.05、潮守0体、角が立つ：知らせと結果が一致する（tests/pass.test.ts） |
 | 糧が尽きると人が降りる | src/core/campaign.ts | 糧 > 尽きると、日ごとに二人が母脚を降り、そのことを知らせる（tests/voyage.test.ts） |
 | 倒した数で経験が増える | src/core/campaign.ts | 戦いから帰ると > 経験は、出た分2に、倒した数と、離脱した分1を足した数（tests/voyage.test.ts） |
 | 回収した部位は壊れて戻る | src/core/campaign.ts | 戦いから帰ると > 倒れた殻の部位のうち、残骸に残ったものは壊れて戻り、ほかは失われる（tests/voyage.test.ts） |
@@ -138,7 +138,27 @@
 | 峠に残した殻 | src/core/campaign.ts | 持ち帰れなかった物と人は、後の話に出る > 峠で離脱しなかった殻だけが、峠に残した殻として記録に残る（tests/voyage.test.ts） |
 | 峠で倒れた殻の名 | src/core/campaign.ts | 持ち帰れなかった物と人は、後の話に出る > 峠で離脱しなかった殻だけが、峠に残した殻として記録に残る（tests/voyage.test.ts） |
 | 前夜：囮の灯で潮守が遅れる | src/core/campaign.ts | 峠の潮守 > 囮の灯を並べると、どちらも3番遅れる（tests/field.test.ts） |
-| 前夜：囮の灯はいつでも選べる | src/data/scenes.ts | 峠の前夜 > 道を知り、傷も負傷も余る乗り手も無くても、何もしない以外の備えを選べる（tests/voyage.test.ts） |
+| 前夜：囮の灯は遅らせる相手がいる夜だけ | src/core/story.ts | 峠の前夜の備え > 囮の灯は、遅らせる潮守がいる夜だけ選べ、いない夜は理由が出る（tests/pass.test.ts） |
+| 前夜：休むと峠で歩みが伸びる | src/core/battle.ts | 峠の前夜の備え > よく休むと、峠の殻の歩みが1増える。徒歩と敵、ほかの戦場は変わらない（tests/pass.test.ts） |
+| 前夜：休みは峠だけで効く | src/core/campaign.ts | 峠の前夜の備え > よく休むと、峠の殻の歩みが1増える。徒歩と敵、ほかの戦場は変わらない（tests/pass.test.ts） |
+| 荷の匂い：一番重い殻の列に寄る | src/core/battle.ts | 野盗の頭と荷と継ぎ手の決まり > 荷の匂いは、一番重く積んだ殻の列へ寄る（tests/pass.test.ts） |
+| 峠：見取り図で消えるのは西の潮守 | src/core/campaign.ts | 峠の前夜の備え > 見取り図で消えるのは、西の岩陰から出る潮守（tests/pass.test.ts） |
+| 峠：門の立て直しは4番ごと | src/core/ai.ts | 塩の峠の門 > 崩れた門は、前に立ててから4番後に立ち直り、その前の番には立たない（tests/pass.test.ts） |
+| 峠：殻のいる升には門が立ち直らない | src/core/battle.ts | 塩の峠の門 > 殻のいる升と荷のある升には、門が立ち直らない（tests/pass.test.ts） |
+| 白蛇：脚を折ると歩みが鈍る | src/core/battle.ts | 角を折る見返り > 狂った白蛇の脚を折ると、速まった歩みが元より鈍る（tests/pass.test.ts） |
+| 重砲：動いた番に門を撃てない | src/core/battle.ts | 塩の峠の門 > 重砲は、歩いた番と撃った次の番には門を撃てない（tests/pass.test.ts） |
+| 野盗の頭：声の届く距離 | src/core/battle.ts | 野盗の頭と荷と継ぎ手の決まり > 頭の声は3升先の野盗まで届き、4升先には届かない（tests/pass.test.ts） |
+| 野盗の頭：持ち場から2升まで | src/core/battle.ts | 野盗の頭と荷と継ぎ手の決まり > 頭は、狙う殻が遠くても持ち場から2升までしか出ず、2升までは出る（tests/pass.test.ts） |
+| 継ぎ手：壊れた部位は継げない | src/core/battle.ts | 野盗の頭と荷と継ぎ手の決まり > 継ぎ手は傷んだ部位を継ぐが、壊れた部位は継げない（tests/pass.test.ts） |
+| 峠を越えた判定：徒歩だけなら殻は越えていない | src/core/campaign.ts | 峠を越えた扱い > 殻が抜けた時だけ殻が越えた扱いになり、徒歩だけなら殻を失った扱いになる（tests/pass.test.ts） |
+| 角を折ると潮守が去る | src/core/battle.ts | 角を折る見返り > 角が折れると、いる潮守は去り、後から来る潮守も来ない。野盗は来る（tests/pass.test.ts） |
+| 角を折られた番、白蛇はよろける | src/core/battle.ts | 角を折る見返り > 折られた番の敵の番、白蛇は動かず撃たず、狙いも消える。次の番からは動く（tests/pass.test.ts） |
+| 角の行が先頭に来る | src/core/battle.ts | 角を折る見返り > 撃てる番は、角の行が的の一覧の先頭に来る（tests/pass.test.ts） |
+| 残した野盗が峠へ先回りする | src/core/campaign.ts | 残した野盗は峠へ先回りする > 6人ごとに1人、多くて2人が、後ろの岩陰から出てくる（tests/pass.test.ts） |
+| 先回りは残した数で決まる | src/core/campaign.ts | 残した野盗は峠へ先回りする > 6人ごとに1人、多くて2人が、後ろの岩陰から出てくる（tests/pass.test.ts） |
+| 隧道を抜けると門が弱る | src/core/campaign.ts | 塩の峠の門 > 隧道を殻で抜けると、門の耐久が1減って始まる（tests/pass.test.ts） |
+| いま帰ると終わる知らせ | src/core/campaign.ts | いま帰れば渡りが終わることを、帰る前に知らせる > 潮まで0.05、潮守0体、角が折れた：知らせと結果が一致する（tests/pass.test.ts） |
+| 出撃前の終わりの知らせ | src/core/campaign.ts | いま帰れば渡りが終わることを、帰る前に知らせる > 出撃の前に、角を折らずに抜けると終わる近さなら知らせる（tests/pass.test.ts） |
 | 前夜：外せる梁が尽きる | src/core/story.ts | 峠の前夜 > 外せる梁が尽きていれば、梁の殻は選べず、理由が出る（tests/voyage.test.ts） |
 | 峠の後は梁で組まない | src/core/campaign.ts | 峠を越えた後の夜 > 殻が残っていなくても、母脚の梁で殻を組ませない（tests/voyage.test.ts） |
 | 峠の後に戦いの選択が出ない | src/core/flow.ts | 峠を越えた後の夜 > 戦いに備えるための選択は、一つも出ない（tests/voyage.test.ts） |
@@ -193,6 +213,18 @@
 | 甲板の出来事は一度だけ | src/core/flow.ts | 甲板と旅の決まり > 甲板の出来事は、同じものが二度起きない（tests/voyage.test.ts） |
 | 死んだ乗り手は話さない | src/core/story.ts | 甲板と旅の決まり > 死んだ乗り手は、場面で口を開かない（tests/voyage.test.ts） |
 | 行路の地名の重なり | src/render/mapLabels.ts | 行路の地名は、隣の印にも他の地名にも重ならない（tests/choices.test.ts） |
+| 降ろす：背負った乗り手は隣に立つ | src/core/battle.ts | 荷を降ろす > 背負った乗り手を降ろすと、隣に徒歩の乗り手として立ち、背から消える（tests/corners.test.ts） |
+| 撃つ：もう無い部位は撃てない | src/core/battle.ts | できない操作は断り、何も減らさない > もう無い部位は撃てない（tests/corners.test.ts） |
+| 拾う：行動が無ければ拾えない | src/core/battle.ts | できない操作は断り、何も減らさない > 行動が残っていなければ拾えない（tests/corners.test.ts） |
+| 峠：崩れた後の門をもう一度崩れたと言わない | src/core/battle.ts | 門がもう崩れた後に角を折っても、門が崩れたとは言わない（tests/corners.test.ts） |
+| 白蛇：塩の柱を立てたことを知らせる | src/core/ai.ts | 門の無い戦場の白蛇は塩の柱を立て、それを知らせ、同じ番に撃ちもする（tests/corners.test.ts） |
+| 結果の文：癒えた人の名を出す | src/core/story.ts | 選択の結果に出す文 > 傷を癒やすと、癒えた人の名が出る（tests/corners.test.ts） |
+| 結果の文：覆いを剥がした部位が無ければ出さない | src/core/story.ts | 選択の結果に出す文 > 予備の覆いを剥がすと、減らせた部位の数だけ出る（tests/corners.test.ts） |
+| 結果の文：脚を減らした殻が無ければ出さない | src/core/story.ts | 選択の結果に出す文 > 脚の覆いを削ると、減らせた殻の数だけ出る（tests/corners.test.ts） |
+| 結果の文：照準の増減を出す | src/core/story.ts | 選択の結果に出す文 > 照準が変わる選択は、誰がいくつ変わるかを出す（tests/corners.test.ts） |
+| 条件：残り2の予備は無事と数える | src/core/story.ts | 選択の結果に出す文 > 予備の部位の条件は、残り2から無事、値1から値打ちありと数える（tests/corners.test.ts） |
+| 終わり：乗り手が一人も残らない | src/core/flow.ts | 乗り手が一人も残らなければ渡りは終わる（tests/corners.test.ts） |
+| 荷の匂い：離脱した殻は数えない | src/core/battle.ts | 荷の匂いは、盤に残る殻のうち一番重く積んだ殻の列へ獣を寄せる（tests/corners.test.ts） |
 | 寄り道：案内「白化獣がいる。糧と脚が残」に無い荷 | src/data/route.ts | 案内に書いたものは、着いた先にある > 石の果樹園を漁る（tests/choices.test.ts） |
 | 寄り道：案内「野盗が三本の坑道に散り、」に無い荷 | src/data/route.ts | 案内に書いたものは、着いた先にある > 廃坑の底を漁る（tests/choices.test.ts） |
 | 寄り道：案内「野盗が三本の坑道に散り、」に無い荷 | src/data/route.ts | 案内に書いたものは、着いた先にある > 灯台下の廃坑を漁る（tests/choices.test.ts） |

@@ -36,6 +36,11 @@ node e2e/fixes.ts         # 6回目の評価の指摘を画面で確かめる �
 node e2e/fixes7.ts        # 7回目の評価の指摘を画面で確かめる → docs/evidence/fixes7.md
 node e2e/fixes8.ts        # 8回目の評価の指摘を画面で確かめる → docs/evidence/fixes8.md
 node e2e/fixes11.ts       # 11回目の評価の指摘を画面で確かめる → docs/evidence/fixes11.md
+node e2e/fixes12.ts       # 12回目の評価の指摘を画面で確かめる → docs/evidence/fixes12.md
+node tools/lanes.ts 200    # 道×戦い方×難しさ×周の勝ち → docs/evidence/lanes.md
+node tools/eve.ts 200      # 峠の前夜の備えの効き目 → docs/evidence/eve.md
+node tools/trace.ts        # 規則を変えた後に、通しの経過の記録 tests/trace.json を取り直す
+node tools/sweep.ts 120 5 docs/evidence/sweep.md   # 仕組みを無作為に壊し、テストが落ちるかを数える
 node tools/mutate.ts 4 "" docs/evidence/mutations.md   # 仕組みを1か所ずつ壊し、テストが落ちることを確かめる
 ```
 

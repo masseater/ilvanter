@@ -1046,6 +1046,12 @@ const list: Scene[] = [
         ],
         else: [{ s: "haru", t: "石を叩く音が、止んだ。" }],
       },
+      {
+        if: { flag: "escaped_tunnel" },
+        then: [
+          { s: "jin", t: "抜けた先は峠の真下だ。塩の門の根が見えたから、楔を打っておいた。柱の耐久は{term:tunnelWedge}ずつ減ってる。" },
+        ],
+      },
       { end: "hub" },
     ],
   },
@@ -1079,9 +1085,12 @@ const list: Scene[] = [
             ],
           },
           {
-            label: "皆を休ませる（全員の負傷が治る）",
-            if: { injured: true },
-            then: [{ do: { heal: true, journal: "峠の前夜、皆を早く休ませた。" } }, { s: "sayo", t: "久しぶりに、皆が眠ってる。" }],
+            label: "皆を早く休ませる（負傷が治る。峠では殻の歩みが＋{#term:restStride}）",
+            then: [
+              { if: { injured: true }, then: [{ do: { heal: true } }] },
+              { do: { set: { pass_rested: true }, journal: "峠の前夜、皆を早く休ませた。" } },
+              { s: "sayo", t: "久しぶりに、皆が眠ってる。" },
+            ],
           },
           {
             label: "母脚の梁で殻をもう一機組む（母脚に積める量が{#term:beamHold}減る。今夜は部位が直らない）",
@@ -1093,6 +1102,7 @@ const list: Scene[] = [
           },
           {
             label: "谷へ囮の灯を並べる（峠で後から来る潮守が{term:decoyDelay}番遅れる）",
+            if: { decoyWorks: true },
             then: [
               { do: { set: { pass_decoy: true }, journal: "峠の前夜、谷へ囮の灯を並べた。" } },
               { s: "jin", t: "潮守は灯のほうへ下りる。違うと気づいて戻るまでの番を、使い切れ。" },
