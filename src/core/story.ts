@@ -161,7 +161,7 @@ export function test(c: Campaign, cond: Cond): boolean {
   if ("canGrow" in cond) return !!learner(c, cond.canGrow);
   if ("reached" in cond) return node(c.node).x >= node(cond.reached).x;
   if ("swallowed" in cond) return c.tide >= node(cond.swallowed).x;
-  if ("shell" in cond) return c.frames.some((f) => f.name === cond.shell && operable(c, f));
+  if ("shell" in cond) return c.frames.some((f) => (cond.shell === "any" || f.name === cond.shell) && operable(c, f));
   if ("passed" in cond) return passed(c) === cond.passed;
   if ("all" in cond) return cond.all.every((x) => test(c, x));
   return cond.any.some((x) => test(c, x));

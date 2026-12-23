@@ -891,8 +891,8 @@ export function demoEndScreen(app: App): Screen {
             ? h(
                 "p",
                 { class: "reason" },
-                c.flags.pass_reserve
-                  ? "塩の峠に降りた殻は一機も自分の脚で戻らなかった。残ったのは、甲板に置いてきた殻だけだ。"
+                c.frames.some((f) => operable(c, f))
+                  ? "塩の峠に降りた殻は一機も自分の脚で戻らなかった。母脚にあるのは、置いてきた殻と、後から組み直した殻だけだ。"
                   : "塩の峠で殻を一機も連れ帰れなかった。母脚は越えたが、守る殻の無い渡りになった。",
               )
             : null,

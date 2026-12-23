@@ -405,3 +405,23 @@ describe("峠の締め", () => {
     expect(b.log.map((l) => l.text).join()).toContain(`${FLOOD_RATE}升`);
   });
 });
+
+test("峠で殻を失った後に梁で組み直していれば、終幕は殻が無いと言わない", () => {
+  const said = (rebuilt: boolean) => {
+    const c = newCampaign(1, "normal", 1);
+    c.flags.pass_failed = true;
+    if (!rebuilt) for (const f of c.frames) f.slots = {};
+    c.stage = { t: "scene", id: "demo_end", pc: 0 };
+    const out: string[] = [];
+    for (let i = 0; i < 80; i++) {
+      const s = advance(c);
+      if (s.kind !== "say") break;
+      out.push(s.t);
+      proceed(c);
+    }
+    return out.join("");
+  };
+  const none = /動かない架台だけ|もう数えるものが無い|書くことが無い/;
+  expect(said(false)).toMatch(none);
+  expect(said(true)).not.toMatch(none);
+});
