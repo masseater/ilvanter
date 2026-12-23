@@ -85,7 +85,7 @@ lines.push(
 lines.push("", "これはヘッドレスの Chromium での値で、人の手で遊んだ実機の計測ではない。実機での計測は未計測。", "");
 const mem = (await call(`performance.memory ? performance.memory.usedJSHeapSize : null`)) as number | null;
 lines.push(
-  `ここまで12回の通しと4回の読み込みを1つのページで続けた後の JS ヒープ使用量: ${mem ? (mem / 1048576).toFixed(1) + "MB" : "取得できず"}。`,
+  `ここまで${names.length * 2}回の通しと4回の読み込みを1つのページで続けた後の JS ヒープ使用量: ${mem ? (mem / 1048576).toFixed(1) + "MB" : "取得できず"}。`,
   "",
 );
 
