@@ -1,4 +1,6 @@
 import { ENEMIES, part } from "../data/parts.ts";
+import { RELICS } from "../data/relics.ts";
+import { REACTION_PENALTY, SIGHT_BASE, TRAIT_VALUE } from "../data/rules.ts";
 import { BLOCKS, COST, COVER, DIRS4, IMPASSABLE, cheb, idx, inside, isStone, lineOfSight, terrainAt } from "./grid.ts";
 import { next, roll, seedRng } from "./rng.ts";
 import type {
@@ -42,14 +44,7 @@ export type Command =
   | { t: "breakGate"; unit: string; weapon: Slot; x: number; y: number }
   | { t: "endTurn" };
 
-export const RELIC_NAME: Record<string, string> = {
-  heart: "殻の心臓",
-  letter: "エダの手紙",
-  chart: "峠の見取り図",
-  sleepers: "眠る人々",
-  joint: "母脚の替えの関節",
-  seeds: "種の箱",
-};
+export const RELIC_NAME: Record<string, string> = Object.fromEntries(Object.entries(RELICS).map(([id, r]) => [id, r.name]));
 
 export function cargoWeight(c: Cargo): number {
   switch (c.kind) {
@@ -58,7 +53,7 @@ export function cargoWeight(c: Cargo): number {
     case "supply":
       return Math.ceil(c.amount / 3);
     case "relic":
-      return c.id === "heart" ? 6 : c.id === "joint" ? 5 : 1;
+      return RELICS[c.id]?.carry ?? 1;
     case "person":
     case "pilot":
       return 2;
@@ -97,7 +92,7 @@ export function capacity(b: Battle, u: Unit): number {
     if (p && p.hp > 0) c += part(p.def).carry ?? 0;
   }
   const pilot = u.pilotId ? b.pilots[u.pilotId] : undefined;
-  if (pilot?.traits.includes("scavenger")) c += 2;
+  if (pilot?.traits.includes("scavenger")) c += TRAIT_VALUE.scavenger;
   return c;
 }
 
@@ -109,7 +104,7 @@ export function moveRange(b: Battle, u: Unit): number {
   const back = u.parts.back;
   if (back && back.hp > 0) mp += part(back.def).mp ?? 0;
   const pilot = u.pilotId ? b.pilots[u.pilotId] : undefined;
-  if (pilot?.traits.includes("swift")) mp += 1;
+  if (pilot?.traits.includes("swift")) mp += TRAIT_VALUE.swift;
   if (raging(u)) mp += FRENZY_STRIDE;
   if (load(u) * 2 > capacity(b, u)) mp -= 1;
   return Math.max(1, mp);
@@ -130,6 +125,16 @@ export function weapons(u: Unit): { slot: Slot; w: WeaponDef }[] {
 
 export const SHIELD_CATCH = 0.35;
 
+export const shieldArm = (u: Unit): Slot | undefined =>
+  (["armL", "armR"] as Slot[]).find((s) => intact(u, s) && !!part(u.parts[s]!.def).shield);
+
+export function tideSight(b: Battle): number {
+  const seen = b.units
+    .filter((u) => u.side === "ally" && u.state === "active" && !u.foot && intact(u, "back"))
+    .map((u) => part(u.parts.back!.def).tideSight ?? 0);
+  return SIGHT_BASE + Math.max(0, ...seen);
+}
+
 export const RAM: WeaponDef = { name: "体当たり", dmg: 2, min: 1, max: 1, acc: 70, falloffFrom: 1, falloff: 0, melee: true };
 
 const walksInTide = (u: Unit) => u.ai === "keeper" || u.ai === "boss";
@@ -142,7 +147,8 @@ export const CHIEF_AIM = 10;
 
 export function chiefNear(b: Battle, a: Unit): Unit | undefined {
   if (!isRaider(a) || a.ai === "chief" || a.routed) return undefined;
-  return b.units.find((c) => c.ai === "chief" && c.state === "active" && !c.routed && cheb(c.x, c.y, a.x, a.y) <= CHIEF_RANGE);
+  const flag = (c: Unit) => intact(c, "back") && !!part(c.parts.back!.def).rally;
+  return b.units.find((c) => c.ai === "chief" && c.state === "active" && !c.routed && flag(c) && cheb(c.x, c.y, a.x, a.y) <= CHIEF_RANGE);
 }
 
 export function hornHidden(b: Battle, t: Unit, slot: Slot): boolean {
@@ -246,10 +252,10 @@ export function hitInfo(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slo
         o.state === "active" &&
         o.pilotId &&
         b.pilots[o.pilotId]?.traits.includes("lead") &&
-        cheb(o.x, o.y, a.x, a.y) <= 2,
+        cheb(o.x, o.y, a.x, a.y) <= TRAIT_VALUE.leadRange,
     )
   )
-    parts.push({ label: "導き", value: 5 });
+    parts.push({ label: "導き", value: TRAIT_VALUE.lead });
   if (a.side === "enemy") {
     const aim = ENEMIES[a.frameId ?? ""]?.aim ?? 0;
     if (aim) parts.push({ label: "練度", value: aim });
@@ -307,6 +313,27 @@ export function pullRows(b: Battle): number[] {
   const rows = new Array(b.h).fill(0);
   for (const u of b.units) if (pulling(b, u)) for (const y of [u.y - 1, u.y, u.y + 1]) if (y >= 0 && y < b.h) rows[y] = 1;
   return rows;
+}
+
+export function breakNote(t: Unit, s: Slot, gate = false): string {
+  const p = t.parts[s];
+  if (!p) return "";
+  const d = part(p.def);
+  if (s === "core")
+    return SLOTS.some((x) => x !== "core" && t.parts[x] && part(t.parts[x]!.def).salvageable)
+      ? "壊せば倒れる。残る部位は拾える"
+      : "壊せば倒れる";
+  if (s === "legs") return d.salvageable ? "壊せば歩みが1に落ちる。脚は拾えない" : "壊せば歩みが1に落ちる";
+  if (d.tideCall) return gate ? "壊せば潮は招かれず、塩の門が崩れる" : "壊せば潮は招かれない";
+  if (d.rally) return `壊せば頭の声が届かず、近くの野盗の狙い+${CHIEF_AIM}が消える`;
+  if (d.shield) return "壊せば盾で受けられなくなる";
+  const loss = [
+    d.weapon ? `${d.weapon.name}が使えなくなる` : "",
+    d.mp ? `歩みが${d.mp}落ちる` : "",
+    d.carry ? `積める量が${d.carry}減る` : "",
+    d.tideSight ? `潮の予告が${d.tideSight}番ぶん縮む` : "",
+  ].filter(Boolean);
+  return loss.length ? `壊せば${loss.join("、")}` : "";
 }
 
 export function targetableSlots(b: Battle, t: Unit): Slot[] {
@@ -482,7 +509,11 @@ export function downUnit(b: Battle, u: Unit) {
   if (u.side === "enemy") {
     const def = ENEMIES[u.frameId ?? ""];
     addPickup(b, u.x, u.y, `${u.name}の残骸`, [...wreck, ...(def?.drops ?? [])]);
-    if (u.ai === "boss") addPickup(b, u.x, u.y, "脱出したエダ", [{ kind: "person", id: "eda", name: "エダ" }]);
+    if (u.ai === "boss") {
+      addPickup(b, u.x, u.y, "脱出したエダ", [{ kind: "person", id: "eda", name: "エダ" }]);
+      b.tide.flood = b.turn + 1;
+      log(b, `白蛇の従えていた潮が、峠へ流れ込む。第${b.turn + 1}番の終わりから、潮は番ごとに${FLOOD_RATE}升多く進む。`, "warn");
+    }
   } else {
     addPickup(b, u.x, u.y, `${u.name}の残骸`, wreck);
     if (u.pilotId) spawnFoot(b, u.pilotId, u.x, u.y);
@@ -552,10 +583,10 @@ function damage(b: Battle, t: Unit, slot: Slot, dmg: number): { destroyed: Slot[
   let target: Slot = slot;
   let redirected: Slot | undefined;
   if (slot === "core") {
-    const sh = t.parts.armL;
-    if (sh && sh.hp > 0 && part(sh.def).shield && next(b.rng) < SHIELD_CATCH) {
-      target = "armL";
-      redirected = "armL";
+    const arm = shieldArm(t);
+    if (arm && next(b.rng) < SHIELD_CATCH) {
+      target = arm;
+      redirected = arm;
     }
   }
   const p = t.parts[target];
@@ -612,13 +643,21 @@ export function rout(b: Battle) {
   log(b, fled.length ? `頭が倒れた。${fled.join("、")}は散り、戦場の端へ逃げていく。` : "頭が倒れた。", "hit");
 }
 
+export function reactionPenalty(b: Battle, a: Unit): number {
+  return a.pilotId && b.pilots[a.pilotId]?.traits.includes("steady") ? 0 : REACTION_PENALTY;
+}
+
+export function reactionChance(b: Battle, a: Unit, chance: number): number {
+  return Math.max(5, chance - reactionPenalty(b, a));
+}
+
 export function fire(b: Battle, a: Unit, weaponSlot: Slot, t: Unit, slot: Slot, reaction = false) {
   const w = weaponAt(a, weaponSlot);
   if (!w) return;
   const dmg = hitDamage(b, a, w, t, slot);
   if (w.heavy) a.fired = b.turn;
   const info = hitInfo(b, a, weaponSlot, t, slot);
-  const chance = reaction ? Math.max(5, info.chance - 10) : info.chance;
+  const chance = reaction ? reactionChance(b, a, info.chance) : info.chance;
   const hit = roll(b.rng, chance);
   b.stats.shots += a.side === "ally" ? 1 : 0;
   if (a.side === "enemy" && !reaction) enemyShots++;
@@ -860,7 +899,7 @@ export function apply(b: Battle, c: Command): string | null {
       const p = t.parts[c.slot];
       if (!p || p.hp <= 0) return "壊れた部位は継げない";
       const max = part(p.def).armor;
-      const amount = Math.min(3, max - p.hp);
+      const amount = Math.min(TRAIT_VALUE.mender, max - p.hp);
       if (amount <= 0) return "傷んでいない";
       p.hp += amount;
       u.ap -= 1;
@@ -871,10 +910,13 @@ export function apply(b: Battle, c: Command): string | null {
 }
 
 export const SURGE_FROM = 3;
+export const FLOOD_RATE = 4;
 
 function tideStep(b: Battle, turn: number): number {
   const t = b.tide;
-  return (turn >= t.delay ? t.rate : 0) + (turn >= SURGE_FROM ? (t.surge ?? 0) : 0);
+  return (
+    (turn >= t.delay ? t.rate : 0) + (turn >= SURGE_FROM ? (t.surge ?? 0) : 0) + (t.flood !== undefined && turn >= t.flood ? FLOOD_RATE : 0)
+  );
 }
 
 function frontFrom(t: Battle["tide"], prev: number[], acc: number, extra: number[]) {

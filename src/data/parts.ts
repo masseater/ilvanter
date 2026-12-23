@@ -47,7 +47,7 @@ const list: PartDef[] = [
     mp: 3,
     carry: 10,
     salvageable: true,
-    desc: "遅いが、ほかの機体の倍を積める。",
+    desc: "遅いが、どの脚よりも多く積める。",
   },
   {
     id: "legs_keeper",
@@ -59,7 +59,7 @@ const list: PartDef[] = [
     mp: 4,
     carry: 5,
     salvageable: true,
-    desc: "潮守の脚。塩の上でも沈まない。",
+    desc: "潮守の脚。硬いが、潮の中を歩けるのは潮守だけ。",
   },
   {
     id: "legs_serpent",
@@ -85,6 +85,17 @@ const list: PartDef[] = [
     value: 6,
     salvageable: true,
     desc: "掘り出された胴。継げば動く。",
+  },
+  {
+    id: "core_iron",
+    name: "鉄背の胴",
+    slot: "core",
+    armor: 10,
+    weight: 6,
+    value: 6,
+    tidePull: 0.1,
+    salvageable: true,
+    desc: "五番渡りの胴。殻に組んであっても潮を呼ぶ。",
   },
   { id: "core_std", name: "渡りの胴", slot: "core", armor: 12, weight: 7, value: 6, salvageable: true, desc: "七番渡りの標準の胴。" },
   { id: "core_raider", name: "野盗の胴", slot: "core", armor: 9, weight: 6, value: 5, salvageable: true, desc: "" },
@@ -157,7 +168,7 @@ const list: PartDef[] = [
     value: 5,
     salvageable: true,
     weapon: { name: "重砲", dmg: 7, min: 2, max: 8, acc: 66, falloffFrom: 6, falloff: 4, heavy: true },
-    desc: "動いた番は撃てない。",
+    desc: "動いた番は撃てない。撃った次の番は構え直す。",
   },
   {
     id: "arm_longrifle",
@@ -168,7 +179,7 @@ const list: PartDef[] = [
     value: 5,
     salvageable: true,
     weapon: { name: "狙撃銃", dmg: 4, min: 3, max: 10, acc: 70, falloffFrom: 7, falloff: 3, heavy: true },
-    desc: "高い所から遠くを撃つ長い銃。近すぎる相手は撃てない。",
+    desc: "遠くを撃つ長い銃。近すぎる相手と、動いた番は撃てない。撃った次の番は構え直す。",
   },
   {
     id: "arm_harpoon",
@@ -281,7 +292,7 @@ const list: PartDef[] = [
     value: 3,
     tideSight: 2,
     salvageable: true,
-    desc: "2番先の潮が見える。",
+    desc: "潮の予告が2番ぶん先まで延びる。",
   },
   { id: "back_boost", name: "噴射器", slot: "back", armor: 3, weight: 2, value: 3, mp: 1, salvageable: true, desc: "移動＋1。" },
   {
@@ -291,8 +302,9 @@ const list: PartDef[] = [
     armor: 4,
     weight: 1,
     value: 1,
+    rally: true,
     salvageable: false,
-    desc: "野盗の頭の目印。旗の届く所の野盗は狙いが定まる。",
+    desc: "野盗の頭の目印。旗が立っているあいだ、近くの野盗は狙いが定まる。",
   },
   {
     id: "back_horn",

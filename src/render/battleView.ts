@@ -710,8 +710,6 @@ export class BattleView {
   private drawPickup(p: Pickup, now: number, hi: boolean) {
     const g = this.g;
     const ts = this.ts;
-    const X = (p.x + 0.5) * ts;
-    const Y = (p.y + 0.5) * ts;
     const kinds = new Set(p.items.map((i) => i.kind));
     const weight = p.items.reduce((a, i) => a + cargoWeight(i), 0);
     const L = p.x * ts;
@@ -745,7 +743,14 @@ export class BattleView {
       g.textBaseline = "middle";
       g.fillText(tag, tx, ty + 0.5);
     });
-    g.lineWidth = 1.3;
+    g.save();
+    g.translate(L + ts * 0.5, T + ts * 0.5);
+    if (this.rot) g.rotate(Math.PI / 2);
+    g.translate(-ts * 0.08, this.rot ? ts * 0.13 : -ts * 0.13);
+    g.scale(0.74, 0.74);
+    const X = 0;
+    const Y = 0;
+    g.lineWidth = 1.5;
     if (kinds.has("person")) {
       g.strokeStyle = P.red;
       g.fillStyle = "#f2ecda";
@@ -821,10 +826,11 @@ export class BattleView {
       g.lineTo(X + s * 0.3, Y + s * 0.8);
       g.stroke();
     }
+    g.restore();
     if (hi) {
       g.strokeStyle = P.ochre;
       g.lineWidth = 2;
-      inkCircle(g, X, Y, ts * 0.44, p.x + p.y * 5, 0.2);
+      inkCircle(g, L + ts * 0.5, T + ts * 0.5, ts * 0.44, p.x + p.y * 5, 0.2);
     }
   }
 

@@ -2,14 +2,14 @@ import type { Cond, Scene } from "../core/story.ts";
 
 const N = "narr";
 
-export type DeckEvent = Scene & { when: Cond; weight: number };
-
-const BEFORE_PASS: Cond = { all: [{ not: { flag: "escaped_pass" } }, { not: { flag: "pass_failed" } }] };
+export type DeckEvent = Scene & { span: "beforePass" | "always"; cast: string[]; when: Cond; weight: number };
 
 export const EVENTS: DeckEvent[] = [
   {
     id: "ev_fever",
     bg: "camp",
+    span: "always",
+    cast: [],
     when: { all: [{ day: 2 }, { not: { flag: "lost_nana" } }] },
     weight: 3,
     steps: [
@@ -22,16 +22,16 @@ export const EVENTS: DeckEvent[] = [
             label: "薬湯を煮る",
             if: { provisions: 3 },
             then: [
-              { do: { give: { provisions: -3 }, set: { nana_cared: true }, journal: "熱を出したナナに薬湯を煮た。" } },
+              { do: { give: { provisions: -3 }, journal: "熱を出したナナに薬湯を煮た。" } },
               { s: "sayo", t: "……ありがとう。母親が、先導の殻に頭を下げてた。" },
             ],
           },
           {
             label: "朝まで様子を見る",
             then: [
-              { do: { set: { nana_waited: true }, journal: "熱を出したナナを、朝まで様子見にした。" } },
+              { do: { journal: "熱を出したナナを、朝まで様子見にした。隣の幕の親子が降りた。" } },
               { s: N, t: "咳は朝まで続いた。" },
-              { s: "sayo", t: "熱は下がった。……でも母親は、次の集落で降りると言ってる。" },
+              { s: "sayo", t: "熱は下がった。……でも、隣の幕の親子は明け方に降りたわ。次に熱を出すのは、うちの子かもしれないって。" },
               { do: { give: { people: -2 } } },
             ],
           },
@@ -43,10 +43,12 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_stash",
     bg: "camp",
-    when: { all: [{ alive: "haru" }, { flag: "escaped_quarry" }] },
+    span: "always",
+    cast: ["haru"],
+    when: { flag: "escaped_quarry" },
     weight: 4,
     steps: [
-      { s: "jin", t: "ハル。ツグミの背嚢の底に、何を隠してる。" },
+      { s: "jin", t: "ハル。寝床の底に、何を隠してる。" },
       { s: "haru", t: "……遺構の瓦礫に埋まってた長銃の腕。皆が荷を運んでる間に、こっそり掘り出したの。壊れてるけど、継げばまだ撃てるよ。" },
       { s: "jin", t: "腕一本で潮が寄るかは知らん。だが重さは重さだ。" },
       {
@@ -61,8 +63,8 @@ export const EVENTS: DeckEvent[] = [
           {
             label: "その場でばらす",
             then: [
-              { do: { give: { scrap: 3 }, xp: { pilot: "haru", n: 1 }, journal: "ハルの隠した腕をばらして資材にした。" } },
-              { s: "haru", t: "……分かった。拾う目はあるって、褒めてくれていいからね。" },
+              { do: { give: { scrap: 3 }, journal: "ハルの隠した腕をばらして資材にした。" } },
+              { s: "haru", t: "……分かった。拾う目はあるって、褒めてくれてもいいのに。" },
             ],
           },
         ],
@@ -73,6 +75,8 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_shift",
     bg: "camp",
+    span: "always",
+    cast: [],
     when: { all: [{ heavy: 0.8 }, { spare: true }] },
     weight: 6,
     steps: [
@@ -102,21 +106,23 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_allnight",
     bg: "camp",
+    span: "always",
+    cast: [],
     when: { all: [{ damaged: true }, { scrap: 4 }] },
     weight: 3,
     steps: [
       {
         s: "jin",
-        t: "先導。資材を{do:scrap}つくれるなら、今夜のうちに全部の殻の傷を継いでおく。壊れきった部位は、資材を積んでも戻らんがな。",
+        t: "先導。資材を{do:scrap}つくれるなら、今夜のうちに全部の殻の傷を継いでおく。壊れきった部位までは、一晩じゃ手が回らん。",
       },
       { s: "jin", t: "くれないなら、いつも通り少しずつ直す。歳だからな、徹夜は高くつく。" },
       {
         choice: [
           {
-            label: "資材で全機の傷を継いでもらう（壊れた部位は戻らない）",
+            label: "資材で全機の傷を継いでもらう（壊れきった部位は直らない）",
             if: { scrap: 4 },
             then: [
-              { do: { give: { scrap: -4 }, repairAll: true, journal: "ジンが徹夜で全機を継いだ。" } },
+              { do: { give: { scrap: -4 }, repairAll: "worn", journal: "ジンが徹夜で全機を継いだ。" } },
               { s: "jin", t: "明日の朝には、傷はふさがってる。壊れた部位は甲板で直すか、替えを付けろ。" },
             ],
           },
@@ -129,7 +135,9 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_bell",
     bg: "camp",
-    when: { all: [{ flag: "knows_pressure" }, { spare: true }] },
+    span: "always",
+    cast: [],
+    when: { all: [{ flag: "knows_pressure" }, { spare: "value" }] },
     weight: 8,
     steps: [
       { s: N, t: "潮見の鐘が、風もないのに鳴った。" },
@@ -144,7 +152,7 @@ export const EVENTS: DeckEvent[] = [
               { s: N, t: "振り子が、少しだけ戻った。" },
             ],
           },
-          { label: "積んだまま進む", then: [{ do: { set: { bell_ignored: true } } }, { s: "jin", t: "決めたなら急げ。潮は待たん。" }] },
+          { label: "積んだまま進む", then: [{ s: "jin", t: "決めたなら急げ。潮は待たん。" }] },
         ],
       },
       { end: "hub" },
@@ -153,6 +161,8 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_trader",
     bg: "camp",
+    span: "always",
+    cast: [],
     when: { day: 3 },
     weight: 3,
     steps: [
@@ -178,7 +188,7 @@ export const EVENTS: DeckEvent[] = [
           },
           {
             label: "追い返す",
-            then: [{ do: { set: { juu_refused: true } } }, { s: "juu", t: "そうですか。西でまた会いましょう。……会えればね。" }],
+            then: [{ s: "juu", t: "そうですか。西でまた会いましょう。……会えればね。" }],
           },
         ],
       },
@@ -188,7 +198,9 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_tou",
     bg: "camp",
-    when: { all: [{ flag: "took_refugees" }, { alive: "tou" }] },
+    span: "always",
+    cast: ["tou", "haru"],
+    when: { flag: "took_refugees" },
     weight: 6,
     steps: [
       { s: "tou", t: "先導。おれ、ジンさんの手伝いをするか、殻の乗り方を覚えるか、決めたくて。" },
@@ -199,14 +211,15 @@ export const EVENTS: DeckEvent[] = [
           {
             label: "甲板でジンを手伝わせる",
             then: [
-              { do: { crew: 1, set: { tou_crew: true }, journal: "トウが甲板員になった。" } },
+              { do: { crew: 1, journal: "トウが甲板員になった。" } },
               { s: "tou", t: "はい。……殻の中より、こっちの方が落ち着きます。" },
             ],
           },
           {
             label: "乗り手として鍛える",
+            if: { canGrow: "tou" },
             then: [
-              { do: { xp: { pilot: "tou", n: 4 }, set: { tou_pilot: true }, journal: "トウを乗り手として鍛えることにした。" } },
+              { do: { xp: { pilot: "tou", n: 4 }, journal: "トウを乗り手として鍛えることにした。" } },
               { s: "tou", t: "……やります。村のみんなの分も。" },
             ],
           },
@@ -218,6 +231,8 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_roku",
     bg: "camp",
+    span: "always",
+    cast: [],
     when: { flag: "saved_roku" },
     weight: 5,
     steps: [
@@ -238,10 +253,7 @@ export const EVENTS: DeckEvent[] = [
           },
           {
             label: "甲板員にする",
-            then: [
-              { do: { crew: 1, set: { roku_crew: true }, journal: "ロクが甲板員に加わった。" } },
-              { s: "jin", t: "工具の持ち方が分かってる奴は久しぶりだ。" },
-            ],
+            then: [{ do: { crew: 1, journal: "ロクが甲板員に加わった。" } }, { s: "jin", t: "工具の持ち方が分かってる奴は久しぶりだ。" }],
           },
         ],
       },
@@ -251,6 +263,8 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_map",
     bg: "camp",
+    span: "beforePass",
+    cast: ["mio"],
     when: { all: [{ flag: "mio_joined" }, { not: { visited: "night" } }] },
     weight: 6,
     steps: [
@@ -280,6 +294,8 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_bird",
     bg: "camp",
+    span: "always",
+    cast: ["haru"],
     when: { day: 2 },
     weight: 2,
     steps: [
@@ -297,7 +313,7 @@ export const EVENTS: DeckEvent[] = [
           },
           {
             label: "手すりから放す",
-            then: [{ do: { set: { stone_bird_returned: true } } }, { s: N, t: "石の鳥は手すりを離れ、音もなく地面に落ちた。" }],
+            then: [{ s: N, t: "石の鳥は手すりを離れ、音もなく地面に落ちた。" }],
           },
         ],
       },
@@ -307,15 +323,17 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_ration",
     bg: "camp",
+    span: "beforePass",
+    cast: [],
     when: { all: [{ visited: "night" }, { not: { provisions: 20 } }] },
     weight: 7,
     steps: [
       { s: "sayo", t: "帳面を見て。糧はこれだけ。峠の向こうまで、皆を食べさせられるかは怪しい。" },
-      { s: "sayo", t: "配る量を減らせば保つ。……減らした分、皆は弱る。" },
+      { s: "sayo", t: "配る量を減らせば保つ。……減らした分、甲板の手は鈍る。" },
       {
         choice: [
           {
-            label: "配給を減らす（糧の減りが遅くなる）",
+            label: "配給を減らす（糧の減りが遅くなる。甲板員の手が鈍り、毎晩の整備が{#term:rationToll}落ちる）",
             then: [
               { do: { set: { ration: true }, journal: "糧の配給を減らした。" } },
               { s: "sayo", t: "分かった。わたしから先に減らす。" },
@@ -330,27 +348,35 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_whitehand",
     bg: "camp",
-    when: { all: [{ visited: "night" }, { alive: "haru" }, { flag: "rescuer_nana", is: "haru" }, BEFORE_PASS] },
+    span: "beforePass",
+    cast: ["haru"],
+    when: { all: [{ visited: "night" }, { flag: "rescuer_nana", is: "haru" }] },
     weight: 5,
     steps: [
       { s: N, t: "焚き火の向こうで、ハルが手袋を外さずに食べている。" },
       { s: "sayo", t: "ハル、手を見せて。……指先が白い。潮に触れたのね。" },
       { s: "haru", t: "窪地で、落ちた子を拾ったとき。痛くないよ。まだ動く。" },
-      { s: "jin", t: "塩湯で洗えば止まる。糧を煮詰めて湯を作る。放っておけば、指から石になる。" },
+      { s: "jin", t: "塩湯で洗えば止まる。糧を煮詰めて湯を作る。放っておけば、白いのは引き金の指まで広がる。" },
       {
         choice: [
           {
             label: "塩湯で洗う",
             if: { provisions: 4 },
             then: [
-              { do: { give: { provisions: -4 }, set: { haru_cured: true }, journal: "ハルの白くなった指を塩湯で洗った。" } },
+              { do: { give: { provisions: -4 }, journal: "ハルの白くなった指を塩湯で洗った。" } },
               { s: "haru", t: "……あったかい。ありがとう。" },
             ],
           },
           {
-            label: "峠を越えるまで待たせる",
+            label: "峠を越えるまで待たせる（ハルの照準が{#do:aim}下がる）",
             then: [
-              { do: { set: { haru_white: true }, journal: "ハルの白い指を、峠の向こうまで待たせることにした。" } },
+              {
+                do: {
+                  aim: { pilot: "haru", n: -5 },
+                  set: { haru_white: true },
+                  journal: "ハルの白い指を、峠の向こうまで待たせることにした。",
+                },
+              },
               { s: "haru", t: "大丈夫。殻の操縦桿は握れるから。" },
             ],
           },
@@ -362,6 +388,8 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_leavers",
     bg: "camp",
+    span: "beforePass",
+    cast: [],
     when: { any: [{ visited: "ashinn" }, { visited: "weir" }] },
     weight: 5,
     steps: [
@@ -376,7 +404,6 @@ export const EVENTS: DeckEvent[] = [
               {
                 do: {
                   give: { people: -4, provisions: -3 },
-                  set: { let_leavers: true },
                   journal: "峠を怖れた{do:people}人を、糧を持たせて降ろした。",
                 },
               },
@@ -387,7 +414,7 @@ export const EVENTS: DeckEvent[] = [
             label: "引き止める（糧の箱を開けて見せる）",
             if: { provisions: 5 },
             then: [
-              { do: { give: { provisions: -5 }, set: { kept_leavers: true }, journal: "降りようとした人々を引き止め、配給を戻した。" } },
+              { do: { give: { provisions: -5 }, journal: "糧の箱を開けて見せ、降りようとした人々を引き止めた。" } },
               { s: "sayo", t: "糧の箱を開けて見せたら、黙って荷をほどいたわ。" },
             ],
           },
@@ -399,7 +426,9 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_serpent",
     bg: "camp",
-    when: { all: [{ day: 9 }, { not: { flag: "heard_serpent" } }, BEFORE_PASS] },
+    span: "beforePass",
+    cast: [],
+    when: { all: [{ day: 9 }, { not: { flag: "heard_serpent" } }] },
     weight: 4,
     steps: [
       { s: "jin", t: "眠れんのか。……白蛇の話をしてやろう。前の渡りが峠で見たものだ。" },
@@ -415,11 +444,12 @@ export const EVENTS: DeckEvent[] = [
       {
         choice: [
           {
-            label: "先導に最後まで聞かせる（甲板員も聞き入り、今夜は部位が直らない）",
+            label: "乗り手たちに最後まで聞かせる（経験のいちばん浅い乗り手が学ぶ。甲板員も聞き入り、今夜は部位が直らない）",
+            if: { canGrow: "junior" },
             then: [
               {
                 do: {
-                  xp: { pilot: "sendo", n: 2 },
+                  xp: { pilot: "junior", n: 2 },
                   set: { heard_serpent: true, no_repair_tonight: true },
                   journal: "ジンから白蛇の話を聞いた。",
                 },
@@ -436,6 +466,8 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_lights",
     bg: "camp",
+    span: "beforePass",
+    cast: [],
     when: { day: 5 },
     weight: 3,
     steps: [
@@ -477,7 +509,9 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_drill",
     bg: "camp",
-    when: { all: [{ day: 6 }, { alive: "haru" }] },
+    span: "beforePass",
+    cast: ["haru"],
+    when: { all: [{ day: 6 }, { canGrow: "haru" }] },
     weight: 3,
     steps: [
       { s: N, t: "昼の歩みの合間、ハルが甲板の塩の柱に、炭で丸を描いている。" },
@@ -494,7 +528,6 @@ export const EVENTS: DeckEvent[] = [
                 do: {
                   give: { scrap: -2 },
                   xp: { pilot: "haru", n: 2 },
-                  set: { haru_drilled: true },
                   journal: "ハルに資材を削って撃つ練習をさせた。",
                 },
               },
@@ -517,6 +550,8 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_names",
     bg: "camp",
+    span: "beforePass",
+    cast: [],
     when: { day: 7 },
     weight: 2,
     steps: [
@@ -536,7 +571,7 @@ export const EVENTS: DeckEvent[] = [
           {
             label: "渡りの帳面に書かせる",
             then: [
-              { do: { set: { names_book: true }, journal: "縁に残した人の名を、渡りの帳面の最後の頁に書かせた。" } },
+              { do: { journal: "縁に残した人の名を、渡りの帳面の最後の頁に書かせた。" } },
               { s: "sayo", t: "最後の頁を空けておく。……紙は軽いから、母脚の重さにならない。" },
               { s: "jin", t: "帳面は濡れれば消える。手すりは潮をかぶっても残る。どっちがいいかは、知らん。" },
             ],
@@ -549,6 +584,8 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_joint",
     bg: "camp",
+    span: "always",
+    cast: [],
     when: { all: [{ day: 8 }, { heavy: 0.5 }] },
     weight: 4,
     steps: [
@@ -564,7 +601,7 @@ export const EVENTS: DeckEvent[] = [
               {
                 do: {
                   give: { scrap: -3 },
-                  set: { joint_cleaned: true, no_repair_tonight: true },
+                  set: { no_repair_tonight: true },
                   journal: "母脚の左の後脚をばらし、継ぎ目の塩を洗った。",
                 },
               },
@@ -575,7 +612,7 @@ export const EVENTS: DeckEvent[] = [
           {
             label: "そのまま歩かせる",
             then: [
-              { do: { tide: 0.3, set: { joint_creaks: true }, journal: "鳴る後脚を、そのまま歩かせた。" } },
+              { do: { tide: 0.3, journal: "鳴る後脚を、そのまま歩かせた。" } },
               { s: "jin", t: "鳴るうちは歩く。鳴らなくなったら、そこが止まる場所だ。" },
             ],
           },
@@ -587,6 +624,8 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_forest",
     bg: "camp",
+    span: "always",
+    cast: [],
     when: { day: 10 },
     weight: 3,
     steps: [
@@ -618,7 +657,9 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_cold",
     bg: "camp",
-    when: { day: 12 },
+    span: "beforePass",
+    cast: [],
+    when: { all: [{ day: 12 }, { reached: "tower" }] },
     weight: 3,
     steps: [
       { s: N, t: "峠が近づいて、夜の風が変わった。塩の粒が混じって、頬に当たると痛い。" },
@@ -628,9 +669,9 @@ export const EVENTS: DeckEvent[] = [
         choice: [
           {
             label: "予備の部位の覆いを剥がして幕にする",
-            if: { spare: true },
+            if: { spare: "sound" },
             then: [
-              { do: { wearSpares: 1, set: { covers_given: true }, journal: "予備の部位の覆いを剥がし、寝床の幕にした。" } },
+              { do: { wearSpares: 1, journal: "予備の部位の覆いを剥がし、寝床の幕にした。" } },
               { s: N, t: "その夜、甲板の外側に、継ぎはぎの幕が三枚張られた。" },
               { s: "sayo", t: "……殻の匂いがする幕ね。でも、温かい。" },
             ],
@@ -639,7 +680,7 @@ export const EVENTS: DeckEvent[] = [
             label: "糧を炊いて温める",
             if: { provisions: 3 },
             then: [
-              { do: { give: { provisions: -3 }, set: { warm_meal: true }, journal: "糧を炊いて、寒い夜をしのいだ。" } },
+              { do: { give: { provisions: -3 }, journal: "糧を炊いて、寒い夜をしのいだ。" } },
               { s: N, t: "大鍋の湯気が、甲板の端まで流れていった。" },
             ],
           },
@@ -658,7 +699,9 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_ledger",
     bg: "camp",
-    when: { all: [{ day: 11 }, BEFORE_PASS] },
+    span: "beforePass",
+    cast: [],
+    when: { day: 11 },
     weight: 3,
     steps: [
       { s: N, t: "サヨが、灯の下で渡りの帳面を開いている。頁の端は塩で固くなっていた。" },
@@ -695,7 +738,9 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_gather",
     bg: "camp",
-    when: { all: [{ day: 13 }, BEFORE_PASS] },
+    span: "beforePass",
+    cast: [],
+    when: { all: [{ day: 13 }, { reached: "bridge" }] },
     weight: 5,
     steps: [
       { s: N, t: "峠の方角の白い岩肌に、昨日まで無かった影がいくつも立っている。" },
@@ -708,17 +753,16 @@ export const EVENTS: DeckEvent[] = [
       {
         choice: [
           {
-            label: "一番重い予備の部品を谷へ落とす",
+            label: "一番重い予備の部品を斜面へ落とす",
             if: { spare: true },
             then: [
               {
                 do: {
                   dropHeaviest: true,
-                  set: { gather_dropped: true },
                   journal: "峠に潮守が集まりだしたのを見て、一番重い予備を落とした。",
                 },
               },
-              { s: N, t: "部品は白い谷底で一度跳ねて、見えなくなった。" },
+              { s: N, t: "部品は白い斜面で一度跳ねて、見えなくなった。" },
               { s: "jin", t: "惜しいと思うなら、峠で取り返せ。" },
             ],
           },
@@ -734,6 +778,8 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_sprout",
     bg: "camp",
+    span: "beforePass",
+    cast: [],
     when: { relic: "seeds" },
     weight: 4,
     steps: [
@@ -753,10 +799,7 @@ export const EVENTS: DeckEvent[] = [
           },
           {
             label: "箱を乾かして閉じる",
-            then: [
-              { do: { set: { sprout_closed: true }, journal: "芽を出した種の箱を乾かして閉じた。" } },
-              { s: "jin", t: "眠らせておけ。起きるのは、土の上でいい。" },
-            ],
+            then: [{ do: { journal: "芽を出した種の箱を乾かして閉じた。" } }, { s: "jin", t: "眠らせておけ。起きるのは、土の上でいい。" }],
           },
         ],
       },
@@ -766,10 +809,12 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_tidebook",
     bg: "camp",
-    when: { all: [{ visited: "lighthouse" }, BEFORE_PASS] },
+    span: "beforePass",
+    cast: [],
+    when: { visited: "lighthouse" },
     weight: 4,
     steps: [
-      { s: N, t: "ジンが、灯台で写してきた潮見の帳面の数字を、灯の下で並べ直している。" },
+      { s: N, t: "ジンが、潮見の帳面から写した数字を、灯の下で並べ直している。" },
       { s: "jin", t: "五十年ぶんの潮の速さと、その年に通った渡りの殻の数だ。……並べると、同じ形になる。" },
       { s: "jin", t: "殻を多く運んだ年ほど、潮が速い。母脚が重いと潮が寄るのは、甲板の誰もが知ってる。だが、これは年ごとの話だ。" },
       { s: "jin", t: "皆に話せば、殻を降ろせと言う者が出る。殻を降ろせば、峠は越えられん。" },
@@ -778,7 +823,7 @@ export const EVENTS: DeckEvent[] = [
           {
             label: "皆に話す",
             then: [
-              { do: { set: { told_tidebook: true }, journal: "潮見の帳面の数字を、甲板の皆に話した。" } },
+              { do: { journal: "潮見の帳面の数字を、甲板の皆に話した。" } },
               { s: N, t: "甲板は長いこと静かだった。それから、誰かが小さく言った。それでも殻が無ければ、峠で死ぬ。" },
               { s: "sayo", t: "知ったうえで選ぶほうがいい。……わたしはそう思う。" },
             ],
@@ -798,7 +843,9 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_stonemap",
     bg: "camp",
-    when: { all: [{ relic: "sleepers" }, { alive: "haru" }, { not: { flag: "pass_scouted" } }, BEFORE_PASS] },
+    span: "beforePass",
+    cast: ["haru"],
+    when: { all: [{ relic: "sleepers" }, { not: { flag: "pass_scouted" } }] },
     weight: 4,
     steps: [
       { s: N, t: "ハルが、甲板に寝かせた石の子の指の間から覗く紙を、灯で照らしている。" },
@@ -832,13 +879,14 @@ export const EVENTS: DeckEvent[] = [
   {
     id: "ev_sou",
     bg: "camp",
-    when: { all: [{ alive: "sou" }, { day: 4 }, { not: { seated: "sou" } }] },
+    span: "beforePass",
+    cast: ["sou"],
+    when: { all: [{ day: 4 }, { not: { seated: "sou" } }] },
     weight: 2,
     steps: [
-      { s: "sou", t: "先導。……俺の殻は、まだ組まれてない。乗る殻が無い乗り手は、ただの重さだ。" },
+      { s: "sou", t: "先導。……俺の乗る殻が無い。乗る殻が無い乗り手は、ただの重さだ。" },
       { s: "jin", t: "胴と脚が揃えば、甲板で組める。拾ってこい。" },
-      { s: "sou", t: "次の戦場で胴を見つけたら、俺が担ぐ。それくらいはさせてくれ。" },
-      { do: { set: { sou_waiting: true } } },
+      { s: "sou", t: "次の戦場で胴を見つけたら、真っ先に知らせてくれ。組むのは俺も手伝う。" },
       { end: "hub" },
     ],
   },

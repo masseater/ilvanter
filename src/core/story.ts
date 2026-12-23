@@ -2,16 +2,23 @@ import { PILOTS } from "../data/roster.ts";
 import { node } from "../data/route.ts";
 import { part } from "../data/parts.ts";
 import { mission } from "../data/missions.ts";
+import { RELICS } from "../data/relics.ts";
+import { SIGHT_BASE } from "../data/rules.ts";
 import { GATE_HP, RELIC_NAME } from "./battle.ts";
 import {
-  RELIC_WEIGHT,
   TERMS,
   addPart,
+  canGrow,
   consumption,
+  crewRepair,
+  gainXp,
+  operable,
+  overloaded,
   fmtDays,
   daysUntilCaught,
   tidePerDay,
   dismantle,
+  scrapValue,
   holdCapacity,
   holdWeight,
   rescue,
@@ -22,7 +29,7 @@ import {
   type Campaign,
   type Flag,
 } from "./campaign.ts";
-import type { Slot } from "./types.ts";
+import type { Pilot, Slot } from "./types.ts";
 
 export type Cond =
   | { flag: string; is?: Flag }
@@ -37,9 +44,15 @@ export type Cond =
   | { margin: number }
   | { provisions: number }
   | { heavy: number }
-  | { spare: true }
+  | { spare: true | "value" | "sound" }
   | { hasPart: string }
-  | { damaged: true }
+  | { damaged: true | "broken" }
+  | { injured: true }
+  | { canGrow: string }
+  | { reached: string }
+  | { swallowed: string }
+  | { shell: string }
+  | { passed: boolean }
   | { all: Cond[] }
   | { any: Cond[] };
 
@@ -55,10 +68,11 @@ export type Effect = {
   journal?: string;
   part?: { def: string; hp: number };
   crew?: number;
-  repairAll?: boolean;
+  repairAll?: "worn" | "broken";
   scrapHeaviest?: boolean;
   dropHeaviest?: boolean;
   xp?: { pilot: string; n: number };
+  aim?: { pilot: string; n: number };
   relic?: string;
   sellSpares?: number;
   wearSpares?: number;
@@ -137,14 +151,29 @@ export function test(c: Campaign, cond: Cond): boolean {
   if ("margin" in cond) return daysUntilCaught(c) >= cond.margin;
   if ("provisions" in cond) return c.res.provisions >= cond.provisions;
   if ("heavy" in cond) return holdWeight(c) >= holdCapacity(c) * cond.heavy;
-  if ("spare" in cond) return spareParts(c).length > 0;
+  if ("spare" in cond) return spareParts(c).some((p) => cond.spare === true || (cond.spare === "value" ? part(p.def).value > 0 : p.hp > 1));
   if ("hasPart" in cond) return c.parts.some((p) => p.def === cond.hasPart);
   if ("damaged" in cond) {
     const m = mountedUids(c);
-    return c.parts.some((p) => m.has(p.uid) && p.hp > 0 && p.hp < part(p.def).armor);
+    return c.parts.some((p) => m.has(p.uid) && (p.hp > 0 || cond.damaged === "broken") && p.hp < part(p.def).armor);
   }
+  if ("injured" in cond) return Object.values(c.pilots).some((p) => p.alive && p.injury > 0);
+  if ("canGrow" in cond) return !!learner(c, cond.canGrow);
+  if ("reached" in cond) return node(c.node).x >= node(cond.reached).x;
+  if ("swallowed" in cond) return c.tide >= node(cond.swallowed).x;
+  if ("shell" in cond) return c.frames.some((f) => f.name === cond.shell && operable(c, f));
+  if ("passed" in cond) return passed(c) === cond.passed;
   if ("all" in cond) return cond.all.every((x) => test(c, x));
   return cond.any.some((x) => test(c, x));
+}
+
+export const passed = (c: Campaign) => !!(c.flags.escaped_pass || c.flags.pass_failed);
+
+export function learner(c: Campaign, who: string): Pilot | undefined {
+  if (who !== "junior") return canGrow(c.pilots[who]) ? c.pilots[who] : undefined;
+  return Object.values(c.pilots)
+    .filter(canGrow)
+    .sort((a, b) => a.xp - b.xp)[0];
 }
 
 export function lacking(c: Campaign, cond: Cond): string[] {
@@ -152,7 +181,10 @@ export function lacking(c: Campaign, cond: Cond): string[] {
   if ("scrap" in cond) return [`資材が${cond.scrap}要る（いま${c.res.scrap}）`];
   if ("provisions" in cond) return [`糧が${cond.provisions}要る（いま${c.res.provisions}）`];
   if ("relic" in cond) return [`${RELIC_NAME[cond.relic] ?? "遺物"}を積んでいない`];
-  if ("spare" in cond) return ["予備の部位が無い"];
+  if ("spare" in cond)
+    return [cond.spare === "value" ? "売れる予備の部位が無い" : cond.spare === "sound" ? "覆いの残る予備の部位が無い" : "予備の部位が無い"];
+  if ("injured" in cond) return ["負傷した乗り手がいない"];
+  if ("canGrow" in cond) return [`${PILOTS[cond.canGrow]?.name ?? "乗り手"}に教えることがもう無い`];
   if ("hasPart" in cond) return [`${part(cond.hasPart).name}が無い`];
   if ("damaged" in cond) return ["傷んだ部位が無い"];
   if ("alive" in cond) return [`${PILOTS[cond.alive]?.name ?? "乗り手"}がいない`];
@@ -205,10 +237,12 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
   if (e.crew) c.flags.crew = Number(c.flags.crew ?? 0) + e.crew;
   if (e.repairAll) {
     const m = mountedUids(c);
-    for (const p of c.parts) if (m.has(p.uid) && p.hp > 0) p.hp = part(p.def).armor;
+    for (const p of c.parts) if (m.has(p.uid) && (p.hp > 0 || e.repairAll === "broken")) p.hp = part(p.def).armor;
   }
   if (e.scrapHeaviest || e.dropHeaviest) {
-    const heavy = spareParts(c).sort((a, b) => part(b.def).weight - part(a.def).weight)[0];
+    const heavy = spareParts(c)
+      .filter((p) => !e.scrapHeaviest || scrapValue(c, p.uid) > 0)
+      .sort((a, b) => part(b.def).weight - part(a.def).weight)[0];
     if (heavy) {
       if (e.scrapHeaviest) notes.push(`${part(heavy.def).name}を資材${dismantle(c, heavy.uid)}に変えた`);
       else {
@@ -218,8 +252,12 @@ export function applyEffect(c: Campaign, e: Effect): string[] {
     }
   }
   if (e.xp) {
-    const p = c.pilots[e.xp.pilot];
-    if (p) p.xp += e.xp.n;
+    const p = learner(c, e.xp.pilot);
+    if (p) gainXp(c, p, e.xp.n);
+  }
+  if (e.aim) {
+    const p = c.pilots[e.aim.pilot];
+    if (p) p.aim += e.aim.n;
   }
   if (e.relic && !c.relics.includes(e.relic)) c.relics.push(e.relic);
   if (e.heal) {
@@ -276,6 +314,7 @@ type GiveKey = "provisions" | "scrap" | "people";
 function amount(c: Campaign, e: Effect, key: string): number | string | undefined {
   if (key === "provisions" || key === "scrap" || key === "people") return e.give?.[key] === undefined ? undefined : Math.abs(e.give[key]!);
   if (key === "xp") return e.xp?.n;
+  if (key === "aim") return e.aim && Math.abs(e.aim.n);
   if (key === "tide") return e.tide === undefined ? undefined : fmtDays(e.tide / tidePerDay(c));
   const v = (e as Record<string, unknown>)[key];
   return typeof v === "number" ? v : undefined;
@@ -319,10 +358,12 @@ function token(c: Campaign, key: string, arg: string, at?: Where): number | stri
       return consumption(after);
     }
     case "relic":
-      if (RELIC_WEIGHT[arg] === undefined) throw new Error(`relic ${arg}`);
-      return RELIC_WEIGHT[arg]!;
+      if (!RELICS[arg]) throw new Error(`relic ${arg}`);
+      return RELICS[arg].carry;
     case "sight":
-      return part(arg).tideSight ?? 0;
+      return arg === "base" ? SIGHT_BASE : SIGHT_BASE + (part(arg).tideSight ?? 0);
+    case "pull":
+      return (part(arg).tidePull ?? 0).toFixed(2);
     case "route":
       return node(arg).days ?? 1;
     case "term":
@@ -397,11 +438,12 @@ export function outcome(a: Campaign, b: Campaign): string[] {
   if (b.frames.length !== a.frames.length) out.push(`殻${sign(b.frames.length - a.frames.length)}`);
   for (const [id, p] of Object.entries(b.pilots)) {
     const was = a.pilots[id];
-    if (was && p.xp !== was.xp) out.push(`${p.name}の経験${sign(p.xp - was.xp)}`);
+    if (was && p.xp !== was.xp) out.push(`${p.name}の経験${sign(p.xp - was.xp)}${p.rank > was.rank ? "（位が上がる）" : ""}`);
+    if (was && p.aim !== was.aim) out.push(`${p.name}の照準${sign(p.aim - was.aim)}`);
   }
   const healed = Object.entries(a.pilots).filter(([id, p]) => p.alive && p.injury > 0 && (b.pilots[id]?.injury ?? 0) === 0).length;
   if (healed) out.push(`負傷${healed}人が治る`);
-  const crew = Number(b.flags.crew ?? 0) - Number(a.flags.crew ?? 0);
+  const crew = crewRepair(b) - crewRepair(a);
   if (crew) out.push(`毎晩の整備${sign(crew)}`);
   const mountedA = mountedUids(a);
   const mountedB = mountedUids(b);
@@ -418,9 +460,14 @@ export function outcome(a: Campaign, b: Campaign): string[] {
   for (const r of a.relics) if (!b.relics.includes(r)) out.push(`${RELIC_NAME[r] ?? r}を手放す`);
   if (holdWeight(b) !== holdWeight(a)) out.push(`積荷${sign(holdWeight(b) - holdWeight(a))}`);
   if (holdCapacity(b) !== holdCapacity(a)) out.push(`積める量${sign(holdCapacity(b) - holdCapacity(a))}`);
+  if (overloaded(b) && !overloaded(a)) out.push("重すぎて次の移動に1日余計");
+  if (b.flags.no_repair_tonight && !a.flags.no_repair_tonight) out.push("今夜は部位が直らない");
+  const speed = tidePerDay(b) - tidePerDay(a);
+  if (a.flags.knows_pressure && Math.abs(speed) >= 0.01) out.push(`潮の速さ 一日${tidePerDay(a).toFixed(2)}→${tidePerDay(b).toFixed(2)}`);
   const ma = daysUntilCaught(a);
   const mb = daysUntilCaught(b);
   if (fmtDays(ma) !== fmtDays(mb)) out.push(`潮まで ${fmtDays(ma)}→${fmtDays(mb)}日`);
+  else if (Math.abs(mb - ma) >= 0.05) out.push(`潮が${Math.abs(mb - ma).toFixed(1)}日ぶん${mb < ma ? "近づく" : "遠のく"}`);
   return out;
 }
 

@@ -21,6 +21,7 @@ import {
   emit,
   hitInfo,
   intact,
+  shieldArm,
   load,
   mendGate,
   setTerrain,
@@ -157,7 +158,8 @@ const prefDismantle: SlotPref = (_a, t) => {
   const out: Slot[] = [];
   if (t.ai === "beast") return ["core"];
   if (intact(t, "back") && part(t.parts.back!.def).tideCall) out.push("back");
-  if (intact(t, "armL") && part(t.parts.armL!.def).shield) out.push("armL");
+  const shield = shieldArm(t);
+  if (shield) out.push(shield);
   if (intact(t, "armL") && part(t.parts.armL!.def).weapon?.melee) out.push("armL");
   if (intact(t, "legs")) out.push("legs");
   out.push("armR", "core");
@@ -222,7 +224,7 @@ function allyAttackValue(b: Battle, policy: AllyPolicy) {
     if (t.frenzy && s === "legs" && policy !== "assault" && policy !== "greedy") v += 16;
     if (policy === "tactician" || policy === "dismantle" || policy === "horn") {
       if (s === "back" && part(t.parts.back!.def).tideCall) v += gateClosed(b) ? 24 : 14;
-      if (s === "armL" && part(t.parts.armL!.def).shield) v += 3;
+      if (s === shieldArm(t)) v += 3;
       if ((s === "armL" || s === "armR") && t.parts[s]!.hp <= dmg) v += part(t.parts[s]!.def).weapon?.dmg ?? 0;
       if (s === "legs" && t.parts.legs!.hp <= dmg) v += 3;
       if ((policy === "tactician" || policy === "horn") && s !== "core" && t.parts[s]!.hp <= dmg) v -= part(t.parts[s]!.def).value * 0.4;
@@ -690,6 +692,12 @@ export function planEnemy(b: Battle, u: Unit) {
   }
 }
 
+export const LOOT_LINGER = 6;
+
+function spent(b: Battle, u: Unit): boolean {
+  return b.turn >= LOOT_LINGER || !weapons(u).length || (u.parts.core?.hp ?? 0) * 2 <= part(u.parts.core!.def).armor;
+}
+
 function shotWithin(b: Battle, u: Unit): boolean {
   const target = aimOf(b, u);
   if (!target) return false;
@@ -710,7 +718,7 @@ function chooseEnemyCommand(b: Battle, u: Unit): Command | null {
   const forecasts = [1, 2, 3].map((k) => tideForecast(b, k));
   const immune = u.ai === "keeper" || u.ai === "boss";
   const shoots = u.ai === "raider" && !u.routed && shotWithin(b, u);
-  const fleeing = u.routed || (u.ai === "porter" && load(u) >= 1) || (u.ai === "raider" && load(u) >= 3 && !shoots);
+  const fleeing = u.routed || (u.ai === "porter" && load(u) >= 1) || (u.ai === "raider" && load(u) >= 3 && !shoots && spent(b, u));
   if (fleeing) return flee(b, u, forecasts);
   if (u.ai === "porter") {
     const pk = b.pickups.find((p) => p.id === u.loot) ?? b.pickups.find((p) => p.id === chooseLoot(b, u));

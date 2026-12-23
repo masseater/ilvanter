@@ -256,3 +256,12 @@ describe("峠の門を崩す道にも代償がある", () => {
     expect(run(false) - run(true)).toBe(5);
   });
 });
+
+test("乗り手が全員負傷していても、動く殻があれば出撃前に梁の殻を組み続けない", () => {
+  const c = newCampaign(1, "normal", 1);
+  for (const p of Object.values(c.pilots)) p.injury = 2;
+  c.stage = { t: "deploy", mission: "marsh", after: null } as Stage;
+  expect(canCobble(c)).toBe(false);
+  expect(muster(c)).toBe(true);
+  expect(deployable(c).length).toBe(1);
+});

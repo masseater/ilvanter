@@ -1,4 +1,4 @@
-import { TERMS, pursuers, PURSUIT_BOSS, PURSUIT_FOOD, PURSUIT_TIDE } from "../../core/campaign.ts";
+import { TERMS, pursuers, sparePull, PURSUIT_BOSS, PURSUIT_FOOD, PURSUIT_TIDE } from "../../core/campaign.ts";
 import { audio } from "../../audio/audio.ts";
 import {
   adjacentOrSame,
@@ -14,6 +14,11 @@ import {
   canAttack,
   shotDamage,
   SHIELD_CATCH,
+  FLOOD_RATE,
+  breakNote,
+  reactionPenalty,
+  shieldArm,
+  tideSight,
   capacity,
   cargoLabel,
   cargoWeight,
@@ -78,14 +83,6 @@ const TERRAIN_INFO: Record<string, string> = {
   water: "浅瀬　移動2",
   deck: "橋板",
   deep: "深み　通れない",
-};
-
-const CONSEQUENCE: Record<Slot, string> = {
-  core: "壊せば倒れる。残る部位は拾える",
-  legs: "壊せば歩みが落ちる。脚は拾えない",
-  armL: "壊せば左腕の武器が消える",
-  armR: "壊せば右腕の武器が消える",
-  back: "壊せば背の力が消える",
 };
 
 type Mode =
@@ -169,7 +166,7 @@ export function battleScreen(app: App): Screen {
   const pilotName = (u: Unit) => (u.pilotId ? (b.pilots[u.pilotId]?.name ?? "") : "");
 
   const refreshForecast = () => {
-    forecast = [1, 2, 3].map((k) => tideForecast(b, k));
+    forecast = Array.from({ length: tideSight(b) }, (_, k) => tideForecast(b, k + 1));
   };
 
   const refreshReach = () => {
@@ -321,7 +318,7 @@ export function battleScreen(app: App): Screen {
     );
   };
 
-  type Act = { id: Action | "endTurn" | "retreat"; label: string; on: () => void; enabled: boolean; why?: string };
+  type Act = { id: Action | "endTurn" | "retreat"; label: string; on: () => void; enabled: boolean; why?: string; tip?: string };
 
   const retreat = () => {
     if (busy()) return;
@@ -380,6 +377,7 @@ export function battleScreen(app: App): Screen {
         label: "構える",
         enabled: u.ap >= 1 && weapons(u).some((w) => !w.w.heavy && !w.w.pull),
         why: "構えられる武器が無い",
+        tip: `敵の番に、射程へ入ってきた敵を一度だけ撃つ。${reactionPenalty(b, u) ? `見込みは${reactionPenalty(b, u)}下がる` : "沈着の技で見込みは下がらない"}`,
         on: () => run({ t: "overwatch", unit: u.id }),
       });
       const carry = carryTargets(u);
@@ -591,7 +589,7 @@ export function battleScreen(app: App): Screen {
               },
               h("span", { class: "check" }, chosen.has(i) ? "■" : "□"),
               h("span", { class: "name" }, cargoLine(it)),
-              h("span", { class: "w" }, it.kind === "part" ? `重さ ${w}　潮+${(part(it.def).weight / 60).toFixed(2)}/日` : `重さ ${w}`),
+              h("span", { class: "w" }, it.kind === "part" ? `重さ ${w}　潮+${sparePull(it.def).toFixed(2)}/日` : `重さ ${w}`),
             );
           }),
         ),
@@ -599,12 +597,19 @@ export function battleScreen(app: App): Screen {
           ? h(
               "p",
               { class: "muted" },
-              `選んだ部位を母脚の予備に積むと、潮は1日に${(
-                [...chosen].reduce((a, i) => {
+              `選んだ部位を母脚の予備に積むと、潮は1日に${[...chosen]
+                .reduce((a, i) => {
                   const it = pk.items[i]!;
-                  return a + (it.kind === "part" ? part(it.def).weight : 0);
-                }, 0) / 60
-              ).toFixed(2)}日ぶん速く寄る。殻に付ければ重さは潮を呼ばない。`,
+                  return a + (it.kind === "part" ? sparePull(it.def) : 0);
+                }, 0)
+                .toFixed(2)}日ぶん速く寄る。${
+                [...chosen].some((i) => {
+                  const it = pk.items[i]!;
+                  return it.kind === "part" && !!part(it.def).tidePull;
+                })
+                  ? "鉄背の胴は、殻に付けても潮を呼ぶ。"
+                  : "殻に付ければ重さは潮を呼ばない。"
+              }`,
             )
           : null,
         u.cargo.length
@@ -826,7 +831,7 @@ export function battleScreen(app: App): Screen {
     if (u.ai === "boss")
       return u.frenzy ? `白蛇　角を折られて狂った。歩み+${FRENZY_STRIDE}、荷を積んだ殻へ這う。脚を折れば鈍る` : "白蛇　角が潮を招く";
     if (u.routed) return "野盗　頭を失って散った。撃たずに逃げる";
-    if (u.ai === "chief") return `野盗の頭　${CHIEF_RANGE}升以内の野盗の狙い+${CHIEF_AIM}。倒せば野盗は散る`;
+    if (u.ai === "chief") return `野盗の頭　${CHIEF_RANGE}升以内の野盗の狙い+${CHIEF_AIM}。背の旗を壊せば声が届かず、倒せば野盗は散る`;
     if (u.ai === "porter") return "野盗の運び屋　撃たない。荷を担いで盤の端へ逃げる";
     if (u.ai === "sniper") {
       const w = weapons(u)[0]?.w;
@@ -988,7 +993,8 @@ export function battleScreen(app: App): Screen {
           const p = t.parts[s]!;
           const d = part(p.def);
           const breaks = p.hp <= w.dmg;
-          const shield = s === "core" && !!t.parts.armL && t.parts.armL.hp > 0 && !!part(t.parts.armL.def).shield;
+          const shield = s === "core" && !!shieldArm(t);
+          const lost = breakNote(t, s, !!b.gate?.length);
           return h(
             "li",
             {
@@ -1008,11 +1014,7 @@ export function battleScreen(app: App): Screen {
               h("small", null, `${p.hp}/${d.armor}${breaks ? "　当たれば壊れる" : ""}`),
               shield ? h("small", { class: "cons warn" }, `当たっても${Math.round(SHIELD_CATCH * 100)}%は盾の腕が受ける`) : null,
               saltArmored(t, s) ? h("small", { class: "cons warn" }, `塩の殻が受ける。角を折るまで、傷は${SALT_DMG}しか通らない`) : null,
-              h(
-                "small",
-                { class: "cons" },
-                d.tideCall ? (b.gate?.length ? "壊せば潮は招かれず、塩の門が崩れる" : "壊せば潮は招かれない") : CONSEQUENCE[s],
-              ),
+              lost ? h("small", { class: "cons" }, lost) : null,
               h(
                 "small",
                 { class: "why" },
@@ -1138,7 +1140,10 @@ export function battleScreen(app: App): Screen {
     if (b.pickups.some((p) => p.items.some((i) => i.kind === "part")) && !seen("wreck"))
       return { id: "wreck", text: "倒した殻の残骸は、壊れていない部位を持ち帰れる。荷が重いほど歩みは落ちる" };
     if (b.units.some((u) => u.side === "enemy" && u.state === "active" && u.ai === "boss") && !seen("boss"))
-      return { id: "boss", text: "白蛇の背の角が潮を招き、門を立てる。角を鳴らした番、白蛇は撃たない。背を狙って折れば、潮も門も止まる" };
+      return {
+        id: "boss",
+        text: `白蛇の背の角が潮を招き、門を立てる。角を鳴らした番、白蛇は撃たない。背を狙って折れば、潮も門も止まる。白蛇を倒すと、従っていた潮が次の番から番ごとに${FLOOD_RATE}升多く流れ込む`,
+      };
     if (b.units.some((u) => u.side === "enemy" && u.state === "active" && u.ai === "keeper") && !seen("keeper"))
       return { id: "keeper", text: "潮守は潮の中を歩いてくる。白い升の中からも来る" };
     return null;
@@ -1166,6 +1171,7 @@ export function battleScreen(app: App): Screen {
         h("span", { class: "lbl" }, "潮"),
         h("span", null, maxAdv > 0 ? `この番の終わりに最大${maxAdv}升進む` : tideLater()),
         b.tide.pending ? h("span", { class: "red" }, "　角に招かれた列が2升進む") : null,
+        b.tide.flood !== undefined ? h("span", { class: "red" }, `　なだれ込む潮　番ごとに＋${FLOOD_RATE}升`) : null,
         gateMendTurn(b) !== null
           ? h(
               "span",
@@ -1240,7 +1246,7 @@ export function battleScreen(app: App): Screen {
           "button",
           {
             class: `act ${a.id === "endTurn" ? "end" : ""} ${a.enabled ? "" : "off"}`,
-            title: a.enabled ? "" : (a.why ?? ""),
+            title: a.enabled ? (a.tip ?? "") : (a.why ?? ""),
             onclick: () => {
               if (!a.enabled) {
                 audio.play("deny");

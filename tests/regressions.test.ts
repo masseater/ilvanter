@@ -508,7 +508,7 @@ describe("自動方針は台詞を変えても選ぶ手を見失わない", () =
         });
         if (!had) continue;
         checked++;
-        expect([p.name, s, c.flags.heart_dropped]).toEqual([p.name, s, true]);
+        expect([p.name, s, !!c.flags.dropped_heart]).toEqual([p.name, s, true]);
       }
     expect(checked).toBeGreaterThan(0);
   });

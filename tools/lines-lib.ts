@@ -1,10 +1,11 @@
 import { CAMPAIGN_POLICIES, autoplay } from "../src/core/autoplay.ts";
 import { setRecordEvents } from "../src/core/battle.ts";
 import { echoOf, newCampaign, type Campaign } from "../src/core/campaign.ts";
-import "../src/core/flow.ts";
-import { applyEffect, fill, sceneOps, test, type Effect, type Op } from "../src/core/story.ts";
-import { EVENTS } from "../src/data/events.ts";
+import { eventOpen } from "../src/core/flow.ts";
+import { applyEffect, fill, passed, sceneOps, setScenes, test, type Effect, type Op } from "../src/core/story.ts";
+import { EVENTS, type DeckEvent } from "../src/data/events.ts";
 import { PILOTS } from "../src/data/roster.ts";
+import { scene } from "../src/data/scenes.ts";
 import { node } from "../src/data/route.ts";
 
 export type Problem = { rule: string; scene: string; pc: number; text: string; state: string };
@@ -28,12 +29,12 @@ const VALLEY = new Set(["quarry", "cliff", "tunnel", "tower", "eve", "pass"]);
 const ASKS = /[？?]$|……$/;
 const ANSWERS = /^(どっちも|そう|ああ|いや|うん|ええ|拾えるな|分かった|それでいい|……あれは|あれは|違う)/;
 
-type Ctx = { lightened: boolean; label?: boolean; event?: boolean };
+type Ctx = { lightened: boolean; label?: boolean; event?: boolean; chosen?: boolean };
 type Claim = { re: RegExp; why: string; ok: (c: Campaign, ctx: Ctx) => boolean };
-const passDone = (c: Campaign) => !!(c.flags.escaped_pass || c.flags.pass_failed);
+const passDone = passed;
 const CLAIMS: Claim[] = [
   {
-    re: /峠(で|に|へ|を|の前|の門|の白蛇)(?!越えた)/,
+    re: /峠|白蛇|門の前|番人|角の音/,
     why: "峠を越えた後の夜に、これからの峠の話をする",
     ok: (c, x) => !x.event || !passDone(c),
   },
@@ -41,6 +42,16 @@ const CLAIMS: Claim[] = [
   { re: /峠を越えた(?!ら)|峠の向こうに着/, why: "峠の後の言葉が、峠より前に出る", ok: (c) => passDone(c) },
   { re: /谷へ|谷に|谷底/, why: "谷の無い場所で谷と言う", ok: (c) => VALLEY.has(c.node) || /谷|崖/.test(node(c.node).label) },
   { re: /軽くなる|軽くなった/, why: "何も降ろしていないのに軽くなると言う", ok: (_c, x) => x.lightened || !!x.label },
+  {
+    re: /ニレ.*(もう見えない|地図に無い)/,
+    why: "潮がまだ届いていない集落を、呑まれたと言う",
+    ok: (c) => passDone(c) || c.tide >= node("elm").x,
+  },
+  {
+    re: /母脚の(替えの)?関節|関節は(持ち帰れ|倉)/,
+    why: "手元に無い関節を、ある前提で話す",
+    ok: (c, x) => c.relics.includes("joint") || c.node === "yard" || !x.event,
+  },
   { re: /心臓を積んで(?!い)|心臓が鳴|心臓の音/, why: "心臓を積んでいないのに積んでいる前提で話す", ok: (c) => c.relics.includes("heart") },
 ];
 
@@ -99,6 +110,35 @@ function checkSay(
   for (const cl of CLAIMS) if (cl.re.test(t) && !cl.ok(c, ctx)) out.push({ rule: cl.why, scene, pc, text: t, state: st });
 }
 
+const CLAIMED: (keyof Effect)[] = [
+  "give",
+  "join",
+  "drop",
+  "heal",
+  "part",
+  "crew",
+  "repairAll",
+  "scrapHeaviest",
+  "dropHeaviest",
+  "xp",
+  "aim",
+  "relic",
+  "sellSpares",
+  "wearSpares",
+];
+
+const bare = (c: Campaign) => JSON.stringify({ ...c, journal: [], stage: null });
+
+export function idleEffects(c: Campaign, e: Effect): string[] {
+  const claimed = CLAIMED.filter((k) => e[k] !== undefined && !(k === "give" && Object.values(e.give!).every((n) => n <= 0)));
+  const idle = claimed.filter((k) => {
+    const v = structuredClone(c);
+    applyEffect(v, { [k]: e[k] } as Effect);
+    return bare(v) === bare(c);
+  });
+  return idle.length === claimed.length ? idle : [];
+}
+
 function filled(scene: string, pc: number, t: string, c: Campaign, ops: Op[], out: Problem[]): string {
   try {
     return fill(c, t, { ops, pc });
@@ -132,10 +172,12 @@ function walk(scene: string, c0: Campaign, pc0: number, out: Problem[]) {
         }
         pc++;
       } else if (op.op === "choice") {
+        if (!op.options.some((o) => !o.if || test(c, o.if)))
+          out.push({ rule: "選べる選択肢が一つも無い", scene, pc, text: op.options.map((o) => o.label).join(" / "), state: summary(c) });
         for (const o of op.options) {
           if (o.if && !test(c, o.if)) continue;
           checkSay(scene, pc, "choice", filled(scene, pc, o.label, c, ops, out), c, { ...ctx, label: true }, null, out);
-          stack.push({ c: structuredClone(c), pc: o.to, prev: null, ctx: { ...ctx } });
+          stack.push({ c: structuredClone(c), pc: o.to, prev: null, ctx: { ...ctx, chosen: true } });
         }
         break;
       } else if (op.op === "jumpUnless") {
@@ -145,6 +187,9 @@ function walk(scene: string, c0: Campaign, pc0: number, out: Problem[]) {
         pc = op.to;
         prev = null;
       } else {
+        if (ctx.chosen)
+          for (const k of idleEffects(c, op.effect) as (keyof Effect)[])
+            out.push({ rule: "選んだ結果が何も変えない", scene, pc, text: `${k}: ${JSON.stringify(op.effect[k])}`, state: summary(c) });
         if (LIGHTEN.some((k) => op.effect[k])) ctx.lightened = true;
         applyEffect(c, op.effect);
         pc++;
@@ -155,8 +200,10 @@ function walk(scene: string, c0: Campaign, pc0: number, out: Problem[]) {
 
 export type Coverage = { states: number; scenes: Set<string>; events: Set<string> };
 
-export function checkLines(seeds = 6): { problems: Problem[]; coverage: Coverage } {
+export function checkLines(seeds = 6, extra: DeckEvent[] = []): { problems: Problem[]; coverage: Coverage } {
   setRecordEvents(false);
+  const deck = [...EVENTS, ...extra];
+  if (extra.length) setScenes((id) => deck.find((e) => e.id === id) ?? scene(id));
   const found: Problem[] = [];
   const cov: Coverage = { states: 0, scenes: new Set(), events: new Set() };
   const seen = new Set<string>();
@@ -165,7 +212,7 @@ export function checkLines(seeds = 6): { problems: Problem[]; coverage: Coverage
       .filter((p) => p.alive)
       .map((p) => p.id)
       .join(",");
-    const key = `${id}@${pc}|${alive}|${c.relics.join(",")}|${passDone(c)}|${(c.rescued ?? []).join(",")}|${c.node}|${c.flags.heart_kept ?? ""}`;
+    const key = `${id}@${pc}|${alive}|${c.relics.join(",")}|${passDone(c)}|${(c.rescued ?? []).join(",")}|${c.node}`;
     if (seen.has(key)) return;
     seen.add(key);
     cov.states++;
@@ -183,6 +230,7 @@ export function checkLines(seeds = 6): { problems: Problem[]; coverage: Coverage
     }
     return out;
   };
+  const open = (c: Campaign, e: DeckEvent) => eventOpen({ ...c, flags: { ...c.flags, [`seen_${e.id}`]: false } }, e);
   const RARE = ["seeds", "sleepers"];
   const withRelics = (c: Campaign): Campaign[] => {
     const missing = RARE.filter((r) => !c.relics.includes(r));
@@ -200,12 +248,12 @@ export function checkLines(seeds = 6): { problems: Problem[]; coverage: Coverage
         autoplay(c, p, s, 4000, (cc) => {
           const st = cc.stage;
           if (st.t === "scene" && (st.pc === 0 || prevStage === "result")) {
-            const ev = EVENTS.find((e) => e.id === st.id);
-            for (const v of variants(cc)) if (!ev || st.pc > 0 || test(v, ev.when)) visit(st.id, v, st.pc);
+            const ev = deck.find((e) => e.id === st.id);
+            for (const v of variants(cc)) if (!ev || st.pc > 0 || open(v, ev)) visit(st.id, v, st.pc);
             if (st.pc === 0 && ev)
-              for (const e of EVENTS)
-                if (e.id !== st.id && !cc.flags[`seen_${e.id}`])
-                  for (const v of variants(cc).flatMap(withRelics)) if (test(v, e.when)) visit(e.id, v, 0);
+              for (const e of deck)
+                if (e.id !== st.id && (passDone(cc) || !cc.flags[`seen_${e.id}`]))
+                  for (const v of variants(cc).flatMap(withRelics)) if (open(v, e)) visit(e.id, v, 0);
           }
           prevStage = st.t;
         });
